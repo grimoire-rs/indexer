@@ -17,6 +17,8 @@ dist/
   c/q/sha256/<digest>.json.gz                  the site's search file
   c/p/sha256/<digest>.json                     the enrich plane index
   c/s/sha256/<digest>.json                     one enrich shard per bucket
+  c/v/sha256/<digest>.json.gz                  the view list (with views.toml)
+  c/v/sha256/<digest>.png | .webp              one index icon each (with views.toml)
   index/<host>/<ns>/<pkg>/metadata.json        the pointer tree, served as data
   favicon.svg                                  and everything else from public/
   _astro/…                                     hashed CSS and island bundles,
@@ -52,7 +54,8 @@ round placeholders, not measurements.
   "planes": { "catalog": null, "enrich": { "sha256": "…", "size": 100000 } },
   "schema": 1,
   "search": null,
-  "stats": { "sha256": "…", "size": 3000000 }
+  "stats": { "sha256": "…", "size": 3000000 },
+  "views": null
 }
 ```
 
@@ -65,6 +68,7 @@ round placeholders, not measurements.
 | `stats` | The stats blob, or `null` when the build has no `stats.json` |
 | `planes.enrich` | The enrich plane index. `null` when the build had no hand-off from `enrich`, or when the hand-off's plane was not whole |
 | `planes.catalog` | Always `null`. Reserved |
+| `views` | The [view list](views.md#published-list), `{sha256, size}`, or `null` without a `views.toml`. Always present. `grim` ignores it |
 | `search` | The site's [search file](#the-cq-search-file). `null` when the site serves no packages, when the file would pass its 32 MiB cap, and under `dev`. `grim` ignores it |
 
 Each blob reference is `{sha256, size}` over the **inflated** JSON, not over the
@@ -73,7 +77,8 @@ file on disk.
 The build writes the root after every file it names, so a reader that finds a
 root finds all of them. The order is:
 
-1. The search file, `c/q/`, written by the site step before it renders.
+1. The search file, `c/q/`, and the view list and icons, `c/v/`, written by the
+   site step before it renders.
 2. The enrich plane, `c/p/` and `c/s/`, copied from the hand-off.
 3. The `c/f/` blobs, then `all.json.gz` and `stats.json.gz` while `sync.legacy`
    is true, then `c/root.json`. The build stops before the root if the search
@@ -172,6 +177,14 @@ same way.
 The catalog filters by harness with the `harness` URL parameter, for example
 `?harness=claude,opencode`. The chips list the harnesses the loaded packages
 serve, and a package matches when it serves any chosen one.
+
+## The `c/v/` view list
+
+`c/v/sha256/<digest>.json.gz` is the published [view list](views.md#published-list),
+one deterministic gzip member like the `c/q/` file. `<digest>` is the SHA-256
+of the inflated JSON, and `root.views` names it. Each declared icon is copied
+beside it as `c/v/sha256/<digest>.png` or `.webp`, named by the hash of its
+bytes. An index without a `views.toml` has no `c/v/` folder.
 
 ## The enrich plane
 
