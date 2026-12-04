@@ -40,6 +40,17 @@ import {
   stripRef,
   type Member,
 } from "./core/marketplace.js";
+import {
+  diagnosticReason,
+  isViewPath,
+  registryAlias,
+  removedIdReasons,
+  viewIds,
+  viewReviewReason,
+  VIEWS_TOML,
+} from "./core/views.js";
+import { readViewsFile } from "../views/file.js";
+import { MAX_FILE_BYTES } from "../views/rules.js";
 import { parseIndexPath, type IndexPath } from "./core/paths.js";
 import {
   botOwnsNamespace,
@@ -141,7 +152,7 @@ async function collectReasons(options: ValidateOptions): Promise<string[]> {
 
   // 1. Path gate. Nothing else runs until every path is in bounds — no forge
   //    call, no registry call, no read of PR content. The two marketplace
-  //    files are the only in-bounds paths outside `index/`, but they are never
+  //    files and the view paths are the only in-bounds paths outside `index/`, but they are never
   //    auto-merged: each carries a review reason (step 4), and the member rule
   //    adds its own on top.
   const marketplaceTouched = changed.some((file) =>
@@ -150,7 +161,7 @@ async function collectReasons(options: ValidateOptions): Promise<string[]> {
   const paths: IndexPath[] = [];
   const pathReasons: string[] = [];
   for (const file of changed) {
-    if ((MARKETPLACE_FILES as readonly string[]).includes(file)) continue;
+    if ((MARKETPLACE_FILES as readonly string[]).includes(file) || isViewPath(file)) continue;
     const parsed = parseIndexPath(file, options.forge, host);
     if (parsed === null) {
       pathReasons.push(
@@ -224,7 +235,33 @@ async function collectReasons(options: ValidateOptions): Promise<string[]> {
     }
     reasons.push(...(await marketplaceReasons(options.prTree, options.forge, host)));
   }
+
+  // 5. Views: every view path needs a maintainer; the file is checked as the
+  //    change leaves it, and ids the change drops are named.
+  const viewFiles = changed.filter(isViewPath);
+  if (viewFiles.length > 0) {
+    reasons.push(...viewFiles.map(viewReviewReason));
+    reasons.push(...(await viewsReasons(options)));
+  }
   return reasons;
+}
+
+/**
+ * `registry.alias` comes from the trusted base, never from PR content. A
+ * proposed file that does not parse has no ids, so every base id is reported
+ * next to its parse error: the author must fix both.
+ */
+async function viewsReasons(options: ValidateOptions): Promise<string[]> {
+  const config = await readIndexFile(options.root, "index.config.json", MAX_FILE_BYTES);
+  const alias = config.kind === "text" ? registryAlias(config.text) : null;
+  const reasons = readViewsFile(options.prTree, { registryAlias: alias }).errors.map(diagnosticReason);
+
+  const base = await readIndexFile(options.root, VIEWS_TOML, MAX_FILE_BYTES);
+  const baseIds = base.kind === "text" ? viewIds(base.text) : null;
+  if (baseIds === null) return reasons;
+  const proposed = await readIndexFile(options.prTree, VIEWS_TOML, MAX_FILE_BYTES);
+  const proposedIds = proposed.kind === "text" ? (viewIds(proposed.text) ?? []) : [];
+  return [...reasons, ...removedIdReasons(baseIds, proposedIds)];
 }
 
 /** Every pointer under `tree`, grouped by the `ref` it declares (lowercased, tag and digest stripped). */
