@@ -11,6 +11,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildSite } from "../../src/renderer/index.js";
 import type { SiteFacts } from "../../src/renderer/types.js";
+import type { ViewDecl, ViewsFile } from "../../src/views/types.js";
 import { attr, elements } from "./html.js";
 
 const KINDS = ["skill", "rule", "agent", "mcp", "bundle", "hook", "settings"];
@@ -77,7 +78,7 @@ interface Built {
   facts: SiteFacts;
 }
 
-async function render(site: string, n: number, opts: { theme?: boolean } = {}): Promise<Built> {
+async function render(site: string, n: number, opts: { theme?: boolean; views?: ViewsFile } = {}): Promise<Built> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "index-page-"));
   const outDir = path.join(root, "dist");
   const records = synthesize(n);
@@ -89,7 +90,7 @@ async function render(site: string, n: number, opts: { theme?: boolean } = {}): 
   }
   // Sequential at every call site: `buildSite` chdirs into its staged dir, and
   // cwd is process-global.
-  const facts = await buildSite({ root, outDir, config: { site, brand: "scale index", description: "d", tagline: "t" } });
+  const facts = await buildSite({ root, outDir, config: { site, brand: "scale index", description: "d", tagline: "t" }, views: opts.views });
   return { root, records, html: await fs.readFile(path.join(outDir, "index.html"), "utf8"), facts };
 }
 
@@ -233,5 +234,61 @@ describe("the home page's size", () => {
     built.push(large);
     const grew = Buffer.byteLength(large.html) - Buffer.byteLength(small.html);
     expect(grew).toBeLessThanOrEqual(4096);
+  }, 300_000);
+});
+
+const decl = (id: string, over: Partial<ViewDecl> = {}): ViewDecl => ({
+  id, parent: null, name: id, description: null, icon: null, include: [], exclude: [], ...over,
+});
+
+describe("a site with index views", () => {
+  const dataAttrs = (html: string): Record<string, string> => {
+    const el = elements(html).find((e) => attr(e, "id") === "grim-digests");
+    return Object.fromEntries((el?.attrs ?? []).filter((a) => a.name.startsWith("data-")).map((a) => [a.name, a.value]));
+  };
+
+  it("opens on the default view: its first 48 cards, its count, and both digest attributes", async () => {
+    const views: ViewsFile = {
+      schema: 1,
+      default: "low",
+      icons: {},
+      views: [decl("low", { include: ["acme/pkg-0*"] }), decl("rest", { include: ["acme/pkg-1*"] })],
+    };
+    const b = await render("https://index.example.test", 120, { views });
+    built.push(b);
+    const inView = b.records.filter((r) => !r.deprecated && /^pkg-0/.test(r.name));
+    const { packages } = islandProps(b.html);
+    expect(inView.length).toBeGreaterThan(FIRST_SCREEN);
+    expect(packages.map((p) => p.name)).toEqual(inView.map((r) => r.name).sort().slice(0, FIRST_SCREEN));
+    expect(/class="result-count"[^>]*>([^<]*)</.exec(b.html)?.[1]).toBe(`${FIRST_SCREEN} of ${b.records.filter((r) => !r.deprecated).length} packages`);
+    // The strip is in the server's markup with the default view's tab selected, and the head holds the wrong-view gate.
+    expect(b.html).toMatch(/aria-pressed="true"[^>]*>(?:(?!<\/button>).)*low/s);
+    expect(b.html).toContain('dataset.viewWrong=""');
+    expect(b.html).toContain("[data-view-wrong]");
+    expect(b.facts.views).not.toBeNull();
+    expect(dataAttrs(b.html)).toMatchObject({
+      "data-grim-views": b.facts.views!.sha256,
+      "data-grim-views-size": String(b.facts.views!.size),
+    });
+    expect(islandProps(b.html).views).toMatchObject({ sha256: b.facts.views!.sha256, default: "low", defaultName: "low", defaultIcon: null });
+  }, 300_000);
+
+  it("grows index.html by under 800 bytes at 1,024 views, with no default", async () => {
+    const many: ViewsFile = {
+      schema: 1,
+      default: null,
+      icons: {},
+      views: Array.from({ length: 1024 }, (_, i) => decl(`v${i}`, { include: [`acme/pkg-${i}*`] })),
+    };
+    const none = await render("https://index.example.test", 60);
+    built.push(none);
+    const withViews = await render("https://index.example.test", 60, { views: many });
+    built.push(withViews);
+    expect(Buffer.byteLength(withViews.html) - Buffer.byteLength(none.html)).toBeLessThan(800);
+    expect(islandProps(withViews.html)).not.toHaveProperty("views");
+    expect(none.html).not.toContain("viewWrong");
+    expect(none.html).not.toContain("data-view-wrong");
+    expect(dataAttrs(none.html)).not.toHaveProperty("data-grim-views");
+    expect(dataAttrs(withViews.html)["data-grim-views"]).toBe(withViews.facts.views!.sha256);
   }, 300_000);
 });

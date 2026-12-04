@@ -6,6 +6,7 @@
 // data itself is compiled by `src/data/` into `<outDir>/all.json`, so
 // nothing here walks the index tree.
 import type { CatalogPackage } from "../../types.js";
+import type { ViewRules } from "../../../views/types.js";
 import { withBase } from "./base.js";
 
 export type { CatalogPackage } from "../../types.js";
@@ -349,6 +350,7 @@ export function addRegistryUrl(
   extension: string | null,
   registry: { alias: string; index: string } | null,
   scope?: "global" | "project",
+  rules?: ViewRules,
 ): string | null {
   if (!extension || !registry || !REGISTRY_ALIAS.test(registry.alias)) return null;
   let url: URL;
@@ -361,6 +363,11 @@ export function addRegistryUrl(
   if (url.href.length > 2048) return null;
   const query = new URLSearchParams({ index: url.href, alias: registry.alias });
   if (scope) query.set("scope", scope);
+  if (rules) {
+    if (rules.include.length > 10 || rules.exclude.length > 10) return null;
+    for (const p of rules.include) query.append("include", p);
+    for (const p of rules.exclude) query.append("exclude", p);
+  }
   return `vscode://${extension}/add-registry?${query.toString()}`;
 }
 

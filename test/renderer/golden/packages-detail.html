@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-swYO1VgxM/W1YrbNzy+CzYPjx1k6r0ODuq1dALnBOwU='; style-src 'self'; img-src 'self' https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Review a diff"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>code-review — acme package index</title><meta property="og:title" content="code-review — acme package index"><meta property="og:description" content="Review a diff"><meta property="og:image" content="/logos/github.com/acme/code-review.svg"><meta name="twitter:card" content="summary"><script>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-YAmH4uDVDGsp1pmxZCds2+jAdX8IhSbh9JYjHh12eL8='; style-src 'self'; img-src 'self' https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Review a diff"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>code-review — acme package index</title><meta property="og:title" content="code-review — acme package index"><meta property="og:description" content="Review a diff"><meta property="og:image" content="/logos/github.com/acme/code-review.svg"><meta name="twitter:card" content="summary"><script>
 const pref = (key) => {
   try {
     return localStorage.getItem(key);
@@ -18,7 +18,7 @@ const view = new URLSearchParams(location.search);
 const arranged = ["sort", "dir", "deprecated", "view"].some((k) =>
   pref("grim.catalog." + k),
 );
-if (view.get("q") || view.get("kind") || view.get("kw") || arranged) {
+if (["q", "kind", "kw"].some((k) => view.get(k)) || arranged) {
   document.documentElement.dataset.query = "";
   setTimeout(() => delete document.documentElement.dataset.query, 3000);
 }

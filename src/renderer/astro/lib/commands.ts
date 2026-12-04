@@ -16,7 +16,9 @@
 import { FolderRoot, Globe } from "lucide-preact";
 import { mdiApple, mdiConsole, mdiMicrosoftWindows, mdiPenguin } from "@mdi/js";
 import type { MarketplaceClient, RegistryHint, ResolvedSiteConfig } from "../../../config.js";
+import type { ViewRules } from "../../../views/types.js";
 import { addRegistryUrl } from "./catalog.js";
+import { registryCommand } from "./viewexport.js";
 import { marketplaceAdd, pluginInstall, type MarketplaceSource } from "./marketplace.js";
 
 // Re-exported so an index's own page can name the shape it passes to the two
@@ -134,19 +136,19 @@ export function registryAddCommand(
 export function registryScopeChoices(
   config: ResolvedSiteConfig,
   registry: RegistryHint | null = config.registry,
+  rules?: ViewRules,
+  alias?: string,
 ): Choice[] {
-  const add = registryAddCommand(config, registry);
-  if (!add) return [];
+  const resolved = resolveRegistry(config, registry);
+  if (!resolved) return [];
+  const target = alias ? { ...resolved, alias } : resolved;
   const link = (scope: "global" | "project") =>
-    addRegistryUrl(config.vscodeExtension, resolveRegistry(config, registry), scope) ?? undefined;
+    addRegistryUrl(config.vscodeExtension, target, scope, rules) ?? undefined;
+  const command = (scope: "global" | "project") =>
+    registryCommand({ ...target, rules: rules ?? { include: [], exclude: [] }, scope }).command;
   return [
-    {
-      name: "Global",
-      command: `grim --global ${add.slice("grim ".length)}`,
-      Icon: Globe,
-      href: link("global"),
-    },
-    { name: "Project", command: add, Icon: FolderRoot, href: link("project") },
+    { name: "Global", command: command("global"), Icon: Globe, href: link("global") },
+    { name: "Project", command: command("project"), Icon: FolderRoot, href: link("project") },
   ];
 }
 

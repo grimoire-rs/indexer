@@ -292,3 +292,24 @@ describe("compareVersions", () => {
     expect(compareVersions("1.10.0", "1.9.0")).toBeLessThan(0);
   });
 });
+
+describe("addRegistryUrl with view rules", () => {
+  const reg = { alias: "v", index: "https://index.grimoire.rs" };
+  it("appends includes then excludes after scope, in order", () => {
+    const url = addRegistryUrl(EXT, reg, "global", { include: ["a/*", "b/*"], exclude: ["**/x"] })!;
+    expect(url).toContain("&scope=global&include=a%2F*&include=b%2F*&exclude=**%2Fx");
+    const q = new URL(url).searchParams;
+    expect(q.getAll("include")).toEqual(["a/*", "b/*"]);
+    expect(q.getAll("exclude")).toEqual(["**/x"]);
+  });
+  it("allows 10 and refuses 11 in either list", () => {
+    const ten = Array.from({ length: 10 }, (_, i) => `a/${i}`);
+    expect(addRegistryUrl(EXT, reg, "global", { include: ten, exclude: ten })).not.toBeNull();
+    expect(addRegistryUrl(EXT, reg, "global", { include: [...ten, "z"], exclude: [] })).toBeNull();
+    expect(addRegistryUrl(EXT, reg, "global", { include: [], exclude: [...ten, "z"] })).toBeNull();
+  });
+  it("leaves old calls unchanged", () => {
+    expect(addRegistryUrl(EXT, reg, "global")).toBe(addRegistryUrl(EXT, reg, "global", undefined));
+    expect(addRegistryUrl(EXT, reg, "global", { include: [], exclude: [] })).toBe(addRegistryUrl(EXT, reg, "global"));
+  });
+});

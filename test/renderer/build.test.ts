@@ -1058,9 +1058,8 @@ describe("config reaches the rendered HTML", () => {
     // Miss one — `view` was the miss — and the server's cards paint, then
     // flip to the stored table.
     expect(indexHtml).toContain('["sort", "dir", "deprecated", "view"]');
-    for (const param of ["q", "kind", "kw"]) {
-      expect(indexHtml).toContain(`view.get("${param}")`);
-    }
+    // The view keys are not here: an index with views holds the list by its own gate (`data-view-wrong`).
+    expect(indexHtml).toContain('["q", "kind", "kw"].some((k) => view.get(k))');
   });
 
   // Shiki, configured rather than replaced. One theme left every block dark

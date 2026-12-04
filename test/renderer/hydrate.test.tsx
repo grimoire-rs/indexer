@@ -143,6 +143,62 @@ describe("catalog hydration with a seeded query", () => {
   });
 });
 
+// A default view is the one thing the server renders differently from "everything": the
+// island's first render has to be the server's, so the guarantees above must hold with it.
+describe("catalog hydration with index views present", () => {
+  const VIEWS = { sha256: "c".repeat(64), size: 10, default: "fraud", defaultCount: 4 };
+  const island = () => (
+    <Catalog packages={PACKAGES} vscodeExtension={null} builtAt={BUILT_AT} views={VIEWS} />
+  );
+
+  beforeEach(() => {
+    // The view list never arrives; the island falls back to All and says so.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
+    history.replaceState({}, "", "/");
+  });
+  afterEach(() => {
+    unmountAll();
+    document.body.innerHTML = "";
+    history.replaceState({}, "", "/");
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    delete document.documentElement.dataset.query;
+  });
+
+  it("renders the same first markup whatever the URL or storage say", () => {
+    const server = document.createElement("div");
+    render(island(), server);
+    const markup = server.innerHTML;
+    render(null, server);
+
+    history.replaceState({}, "", "/?view=all&q=charlie&include=acme/*");
+    localStorage.setItem("grim.views.v1:/:last", JSON.stringify("p:cards"));
+    const again = document.createElement("div");
+    render(island(), again);
+    expect(again.innerHTML).toBe(markup);
+    render(null, again);
+  });
+
+  it("still gives a filtered card its own logo and link, and reveals the catalog", async () => {
+    const host = document.createElement("div");
+    render(island(), host);
+    const markup = host.innerHTML;
+    render(null, host);
+
+    document.documentElement.dataset.query = "";
+    history.replaceState({}, "", "/?q=charlie");
+    const target = document.createElement("div");
+    target.innerHTML = markup;
+    document.body.append(target);
+    mounted.push(target);
+    hydrate(island(), target);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(cards(target)).toEqual([{ name: "charlie", logo: "/charlie.svg", href: "/p/acme/charlie/" }]);
+    expect(document.documentElement.dataset.query).toBeUndefined();
+  });
+});
+
 // The view has to survive leaving the page and coming back. Without this the
 // deprecated toggle was unreachable by Back: turn it on, open the package it
 // revealed, press Back, and the remounted catalog knew nothing about it — so
@@ -1330,7 +1386,8 @@ describe("the kind colour", () => {
     host.querySelector<HTMLElement>("button.deprecated-toggle")!.click();
     await vi.waitFor(() => expect(host.querySelectorAll(".t-kind")).toHaveLength(3));
 
-    expect(host.querySelectorAll("[style]")).toHaveLength(0);
+    // The strip's underline is placed from measurements, which only a style attribute can carry.
+    expect(host.querySelectorAll("[style]:not(.vt-ink)")).toHaveLength(0);
     expect(kinds(host, ".t-kind")).toEqual(["skill", "widget", "rule"]);
     expect(kinds(host, ".card-logo-fallback")).toEqual(["skill", "widget", "rule"]);
     expect(

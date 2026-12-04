@@ -9,6 +9,7 @@ import { withBase } from "../lib/base";
 import { compare } from "../lib/order";
 import { installChoices, registryAddCommand, registryScopeChoices, resolveRegistry } from "../lib/commands";
 import { data } from "../lib/data";
+import { compileFilter, matches, splitRef } from "../../../views/glob.js";
 import { mdiMicrosoftVisualStudioCode } from "@mdi/js";
 
 const { config, packages } = data;
@@ -48,6 +49,11 @@ const scopeChoices = registryScopeChoices(config);
 const catalogProps: Record<string, unknown> = {};
 if (data.inlineCatalog) {
   catalogProps.packages = packages.map(cardPackage);
+  // Every card is here, so the island filters its own first render: it needs the default view's rules to do it.
+  if (data.digests.views?.default != null && data.defaultView) {
+    catalogProps.views = data.digests.views;
+    catalogProps.defaultRules = data.defaultView;
+  }
 } else {
   // Imported here, not above: a theme's own Catalog.tsx need not export
   // `WINDOW`, and a static import of a missing export fails the bundle.
@@ -69,12 +75,29 @@ if (data.inlineCatalog) {
     hasDownloads: packages.some((p) => p.downloads),
     deprecated,
   };
-  catalogProps.packages = packages
-    .filter((p) => !p.deprecated)
+  // With a default view the page opens on it: the window and the count are the
+  // view's, so the first paint is what the island shows once it hydrates.
+  const viewRules = data.digests.views?.default != null ? data.defaultView : null;
+  const filter = viewRules ? compileFilter(viewRules.include, viewRules.exclude) : null;
+  const inView = (ref: string) => {
+    const parts = splitRef(ref);
+    return parts !== null && matches(filter!, parts.registry, parts.repository);
+  };
+  const visible = packages.filter((p) => !p.deprecated && (filter === null || inView(p.ref)));
+  catalogProps.packages = visible
     .map(cardPackage)
     .sort((a, b) => compare(a, b, "name"))
     .slice(0, WINDOW);
-  catalogProps.total = packages.length;
+  // The island's count is `total` less the catalog's retired packages, so adding
+  // them back makes it read the view's own live count: "48 of <view size>".
+  catalogProps.total = filter === null ? packages.length : visible.length + deprecated;
+  // Only a default view needs the island's props: the digest itself rides on `#grim-digests`,
+  // and every prop is escaped JSON in the page, so it must not grow with a view file alone.
+  if (filter !== null) catalogProps.views = data.digests.views;
+  // The AI prompt names the repository holding views.toml. Only with a view list: an index
+  // without one serves the page it served before views (the island reads its registry from the header bar),
+  // and the prompt falls back to "this index's repository".
+  if (data.digests.views && config.repoUrl) catalogProps.repoUrl = config.repoUrl;
   catalogProps.kindCounts = Object.fromEntries(kindCounts);
   catalogProps.flags = flags;
   catalogProps.searchDigest = data.digests.search;
@@ -83,7 +106,7 @@ if (data.inlineCatalog) {
 ---
 
 {marketplaceOnly ? <MarketplaceView title={config.brand} description={config.description} /> : (
-<Base title={config.brand} description={config.description}>
+<Base title={config.brand} description={config.description} viewDefault={data.digests.views ? data.digests.views.default : undefined}>
   <div class="hero">
     <h1>{config.brand}</h1>
     <p>
@@ -236,8 +259,8 @@ if (data.inlineCatalog) {
       element: the island's props are not readable before it hydrates. An
       absent digest is an absent attribute. */}
   {
-    !data.inlineCatalog && (
-      <div id="grim-digests" hidden data-grim-search={data.digests.search} data-grim-stats={data.digests.stats}></div>
+    (!data.inlineCatalog || data.digests.views) && (
+      <div id="grim-digests" hidden data-grim-search={data.digests.search} data-grim-stats={data.digests.stats} data-grim-views={data.digests.views?.sha256} data-grim-views-size={data.digests.views?.size}></div>
     )
   }
 </Base>

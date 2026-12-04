@@ -1,0 +1,938 @@
+/* SPDX-License-Identifier: Apache-2.0
+   Copyright 2026 The Grimoire Authors */
+
+/* Index views: the tab strip, the view picker and the editor panel. Same
+   layer as the global block in Base.astro, so a theme overrides it the same way. */
+@layer grimoire {
+  /* The editor: full-width bands split by hairlines, no padding around them. Left of the list, sticky. */
+  .view-editor {
+    position: sticky;
+    top: var(--grim-space-4);
+    flex: 1 1 20rem;
+    align-self: flex-start;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-width: 24rem;
+    border: var(--grim-border-width) solid var(--grim-color-border);
+    border-radius: var(--grim-radius-control);
+    background: var(--grim-color-card);
+    font-size: var(--grim-text-sm);
+  }
+  /* Opening and closing the editor runs as a view transition (set up by the island): the panel
+     slides in or out at the left, and each card glides to its new place and size. */
+  :root[data-view-shift] .view-editor {
+    view-transition-name: view-editor;
+  }
+  :root[data-view-shift] li.card {
+    view-transition-name: match-element;
+  }
+  :root[data-view-shift]::view-transition-group(*) {
+    animation-duration: var(--grim-duration-slow);
+  }
+  :root[data-view-shift]::view-transition-new(view-editor):only-child {
+    animation: ve-in var(--grim-duration-slow) ease-out both;
+  }
+  :root[data-view-shift]::view-transition-old(view-editor):only-child {
+    animation: ve-out var(--grim-duration-base) ease-in both;
+  }
+  @keyframes ve-in {
+    from {
+      opacity: 0;
+      transform: translateX(calc(-1 * var(--grim-space-6)));
+    }
+  }
+  @keyframes ve-out {
+    to {
+      opacity: 0;
+      transform: translateX(calc(-1 * var(--grim-space-6)));
+    }
+  }
+  .view-icon {
+    display: block;
+    object-fit: contain;
+  }
+  .ve-band {
+    display: flex;
+    align-items: stretch;
+    border-bottom: var(--grim-border-width) solid var(--grim-color-border);
+  }
+  .ve-foot {
+    border-top: var(--grim-border-width) solid var(--grim-color-border);
+    border-bottom: none;
+  }
+  .ve-input {
+    min-width: 0;
+    flex: 1;
+    border: none;
+    border-radius: 0;
+    background: none;
+    padding: var(--grim-space-3) var(--grim-space-5);
+    color: var(--grim-color-fg);
+    font: inherit;
+  }
+  .ve-name {
+    padding-block: var(--grim-space-4);
+    font-family: ui-monospace, "SFMono-Regular", monospace;
+    font-size: var(--grim-text-md);
+  }
+  .ve-filter {
+    flex: none;
+    border-bottom: var(--grim-border-width) solid var(--grim-color-border);
+  }
+  .ve-input:focus-visible,
+  .ve-btn:focus-visible,
+  .ve-icon:focus-visible,
+  .ve-flip:focus-visible,
+  .ve-row:focus-visible,
+  .ve-pill-drop:focus-visible {
+    outline: 2px solid var(--grim-color-accent);
+    outline-offset: -2px;
+  }
+  .ve-hint {
+    padding: var(--grim-space-3) var(--grim-space-5);
+    color: var(--grim-color-muted);
+  }
+
+  /* Icon-only buttons: the name row, the footer and the icon row share one shape. */
+  .ve-btn,
+  .ve-icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: none;
+    color: var(--grim-color-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .ve-btn {
+    min-width: 2rem;
+    padding: var(--grim-space-3) var(--grim-space-4);
+    border-inline-start: var(--grim-border-width) solid var(--grim-color-border);
+  }
+  .ve-icon {
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    padding: var(--grim-space-2) var(--grim-space-4);
+  }
+  .ve-btn:hover,
+  .ve-icon:hover {
+    color: var(--grim-color-fg);
+  }
+  .ve-btn:disabled {
+    color: var(--grim-color-muted);
+    cursor: not-allowed;
+  }
+  .ve-btn[aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+  .ve-save:not(:disabled) {
+    background: var(--grim-color-accent-soft);
+    color: var(--grim-color-fg);
+  }
+  .ve-icon[aria-pressed="true"],
+  .ve-more-toggle[aria-expanded="true"] {
+    background: var(--grim-color-accent-soft);
+    color: var(--grim-color-accent);
+  }
+
+  /* Icon row: one scrolling line, the full set in a dropdown under it. */
+  .ve-iconrow {
+    position: relative;
+  }
+  .ve-icons {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: stretch;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ve-more {
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline: calc(-1 * var(--grim-border-width));
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    gap: var(--grim-space-3);
+    padding: var(--grim-space-3);
+    border: var(--grim-border-width) solid var(--grim-color-border);
+    background: var(--grim-color-card);
+    box-shadow: var(--grim-shadow-raised);
+  }
+  .ve-more .ve-input {
+    flex: none;
+    outline-offset: 0;
+    border: var(--grim-border-width) solid var(--grim-color-border);
+    padding: var(--grim-space-2) var(--grim-space-4);
+    background: var(--grim-color-card);
+  }
+  .ve-more-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    max-height: 7.5rem;
+    overflow-y: auto;
+  }
+
+  /* Folder tree: a fixed-height scrolling list, one button per row. */
+  .ve-tree {
+    display: flex;
+    flex-direction: column;
+    height: 21rem;
+    overflow-y: auto;
+    padding-block: var(--grim-space-2);
+  }
+  .ve-node {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--grim-space-1);
+    padding-inline-end: var(--grim-space-4);
+  }
+  .ve-flip {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--grim-color-muted);
+    cursor: pointer;
+  }
+  .ve-row {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: var(--grim-space-4);
+    min-height: 1.5rem;
+    border: none;
+    background: none;
+    padding: var(--grim-space-2) var(--grim-space-2);
+    color: var(--grim-color-fg);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .ve-row[data-empty="true"] {
+    color: var(--grim-color-muted);
+  }
+  .ve-box {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1rem;
+    height: 1rem;
+    border: var(--grim-border-width) solid var(--grim-color-muted);
+    border-radius: var(--grim-radius-inset);
+    background: var(--grim-color-card);
+    color: var(--grim-color-on-accent);
+  }
+  .ve-row[data-mark="include"] .ve-box {
+    border-color: var(--grim-color-accent);
+    background: var(--grim-color-accent);
+  }
+  .ve-row[data-mark="exclude"] .ve-box {
+    border-color: var(--grim-color-fg);
+    background: var(--grim-color-fg);
+    color: var(--grim-color-card);
+  }
+  .ve-row[data-partial="true"] .ve-box {
+    border-color: var(--grim-color-accent);
+  }
+  .ve-dash {
+    width: 0.5rem;
+    height: 2px;
+    background: var(--grim-color-accent);
+  }
+  .ve-row[data-mark="include"] .ve-dash {
+    background: var(--grim-color-on-accent);
+  }
+  .ve-label {
+    min-width: 0;
+    overflow: hidden;
+    font-family: ui-monospace, "SFMono-Regular", monospace;
+    font-size: var(--grim-text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ve-node[data-status="excluded"] .ve-label {
+    text-decoration: line-through;
+  }
+  .ve-inside,
+  .ve-count {
+    color: var(--grim-color-muted);
+    white-space: nowrap;
+  }
+  .ve-inside {
+    font-size: var(--grim-text-2xs);
+  }
+  .ve-count {
+    margin-inline-start: auto;
+    font-size: var(--grim-text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Rules: a note, then a pill per rule the tree cannot show; the area scrolls past about three lines. */
+  .ve-rules {
+    display: flex;
+    flex-direction: column;
+    gap: var(--grim-space-3);
+    padding: var(--grim-space-4) var(--grim-space-5);
+    border-top: var(--grim-border-width) solid var(--grim-color-border);
+  }
+  .ve-note {
+    color: var(--grim-color-muted);
+    font-size: var(--grim-text-xs);
+  }
+  .ve-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: var(--grim-space-2);
+    max-height: 5.25rem;
+    overflow-y: auto;
+  }
+  .ve-pill {
+    display: inline-flex;
+    align-items: stretch;
+    overflow: hidden;
+    border: var(--grim-border-width) solid var(--grim-color-accent);
+    border-radius: var(--grim-radius-pill);
+    background: var(--grim-color-accent-soft);
+  }
+  .ve-pill[data-list="exclude"] {
+    border-color: var(--grim-color-fg);
+    background: var(--grim-color-chip-bg);
+  }
+  .ve-pill-show,
+  .ve-pill-drop {
+    display: inline-flex;
+    align-items: center;
+    border: none;
+    background: none;
+    color: var(--grim-color-fg);
+    font: inherit;
+  }
+  .ve-pill-show {
+    gap: var(--grim-space-3);
+    min-height: 1.5rem;
+    padding: 0 var(--grim-space-2);
+    font-family: ui-monospace, "SFMono-Regular", monospace;
+    font-size: var(--grim-text-2xs);
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .ve-pill-drop {
+    cursor: pointer;
+    justify-content: center;
+    min-width: 1.5rem;
+    padding: 0 var(--grim-space-2);
+    color: var(--grim-color-muted);
+  }
+  .ve-dot {
+    display: grid;
+    place-items: center;
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: var(--grim-radius-pill);
+    background: var(--grim-color-accent);
+    color: var(--grim-color-on-accent);
+  }
+  .ve-pill[data-list="exclude"] .ve-dot {
+    background: var(--grim-color-fg);
+    color: var(--grim-color-card);
+  }
+
+  /* Footer: two command buttons, the status line in the gap, one menu button at the right end. */
+  .ve-foot {
+    position: relative;
+  }
+  .ve-cmd {
+    border-inline-start: none;
+    border-inline-end: var(--grim-border-width) solid var(--grim-color-border);
+  }
+  .ve-swap {
+    display: inline-grid;
+    place-items: center;
+  }
+  .ve-swap > * {
+    grid-area: 1 / 1;
+    transition: opacity var(--grim-duration-slow) ease;
+  }
+  .ve-swap > .ve-done {
+    opacity: 0;
+    color: var(--grim-color-kind-rule);
+  }
+  .ve-swap[data-done] > :not(.ve-done) {
+    opacity: 0;
+  }
+  .ve-swap[data-done] > .ve-done {
+    opacity: 1;
+  }
+  .ve-more-foot {
+    display: flex;
+    flex: none;
+  }
+  .ve-more-foot > .ve-btn[aria-expanded="true"] {
+    background: var(--grim-color-accent-soft);
+    color: var(--grim-color-fg);
+  }
+  .ve-menu {
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline-end: calc(-1 * var(--grim-border-width));
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    min-width: 12rem;
+    max-width: 100%;
+    padding: var(--grim-space-2);
+    border: var(--grim-border-width) solid var(--grim-color-border);
+    border-radius: var(--grim-radius-control);
+    background: var(--grim-color-card);
+    box-shadow: var(--grim-shadow-raised);
+  }
+  .ve-item {
+    display: flex;
+    align-items: center;
+    gap: var(--grim-space-4);
+    min-height: 1.75rem;
+    padding: var(--grim-space-2) var(--grim-space-4);
+    border: none;
+    border-radius: var(--grim-radius-inset);
+    background: none;
+    color: var(--grim-color-fg);
+    font: inherit;
+    text-align: start;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ve-item:hover,
+  .ve-item:focus-visible {
+    background: var(--grim-color-chip-bg);
+  }
+  .ve-item:focus-visible {
+    outline: 2px solid var(--grim-color-accent);
+    outline-offset: -2px;
+  }
+  .ve-item svg {
+    flex: none;
+    color: var(--grim-color-muted);
+  }
+  .ve-item[aria-disabled="true"] {
+    color: var(--grim-color-muted);
+    cursor: not-allowed;
+  }
+  .ve-status {
+    flex: 1;
+    min-width: 0;
+    align-self: center;
+    padding: 0 var(--grim-space-5);
+    overflow: hidden;
+    color: var(--grim-color-muted);
+    font-size: var(--grim-text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ve-foot .ve-btn svg,
+  .ve-foot .ve-item svg {
+    pointer-events: none;
+  }
+
+  /* Namespace on a card: the third line of the head, quieter than the kind line. */
+  .card-head .card-ns {
+    grid-column: 1 / -1;
+    margin: var(--grim-space-2) 0 0;
+    overflow: hidden;
+    color: var(--grim-color-muted);
+    font-family: ui-monospace, "SFMono-Regular", monospace;
+    font-size: var(--grim-text-xs);
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The tab strip: directly above the search row; the combo tab sits at the right end. */
+  .view-strip {
+    margin-bottom: var(--grim-space-4);
+    border-bottom: var(--grim-border-width) solid var(--grim-color-border);
+  }
+  .vt-list {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+  /* The one underline: the server markup draws each tab's own border, and once the island has measured
+     (data-ink) this element takes over at the same pixels, sliding between tabs. */
+  .vt-ink {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: var(--ink-w, 0);
+    height: 2px;
+    background: var(--grim-color-accent);
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(var(--ink-x, 0), var(--ink-y, 0));
+  }
+  .vt-list[data-ink="still"] .vt-ink,
+  .vt-list[data-ink="move"] .vt-ink {
+    opacity: 1;
+  }
+  .vt-list[data-ink="move"] .vt-ink {
+    transition:
+      transform calc(var(--grim-duration-slow) * 1.3) cubic-bezier(0.3, 1.15, 0.6, 1),
+      width calc(var(--grim-duration-slow) * 1.3) cubic-bezier(0.3, 1, 0.6, 1);
+  }
+  .vt-list[data-ink] .vt-tab[aria-pressed="true"],
+  .vt-list[data-ink] .vt-item:has(> .vt-tab[aria-pressed="true"]) > .vt-drop {
+    border-bottom-color: transparent;
+  }
+  .vt-item {
+    display: inline-flex;
+    align-items: stretch;
+  }
+  /* A hairline between the index's own tabs and the reader's bookmarks; on the fixed side, so a drag does not carry it. */
+  .vt-item:not([data-movable]):has(+ .vt-item[data-movable]) {
+    position: relative;
+    margin-inline-end: var(--grim-space-5);
+  }
+  .vt-item:not([data-movable]):has(+ .vt-item[data-movable])::after {
+    content: "";
+    position: absolute;
+    inset-block: 30%;
+    inset-inline-end: calc(-0.5 * var(--grim-space-5));
+    width: var(--grim-border-width);
+    background: var(--grim-color-border);
+  }
+  /* An open popover shows on its chevron, not as a fill. */
+  .vt-drop svg {
+    transition: transform var(--grim-duration-base) ease;
+  }
+  .vt-item[data-open] > .vt-drop {
+    color: var(--grim-color-fg);
+  }
+  /* Only the combo's chevron turns: a bookmark's three dots look the same either way. */
+  .vt-combo[data-open] > .vt-drop svg {
+    transform: rotate(180deg);
+  }
+  .vt-item[data-movable] .vt-tab {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .vt-list[data-sorting] {
+    cursor: grabbing;
+  }
+  .vt-list[data-sorting] .vt-item[data-movable]:not([data-dragging]) {
+    transition: transform var(--grim-duration-base) ease;
+  }
+  .vt-list[data-sorting] .vt-tab {
+    cursor: grabbing;
+  }
+  .vt-item[data-dragging] {
+    position: relative;
+    z-index: 1;
+    background: var(--grim-color-card);
+    box-shadow: var(--grim-shadow-raised);
+    opacity: 0.9;
+  }
+  .vt-combo {
+    margin-inline-start: auto;
+  }
+  .vt-tab,
+  .vt-drop {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--grim-space-3);
+    margin-bottom: calc(-1 * var(--grim-border-width));
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--grim-color-muted);
+    font: inherit;
+    font-size: var(--grim-text-sm);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .vt-tab {
+    padding: var(--grim-space-3) var(--grim-space-4);
+  }
+  /* A tab with a chevron gives the chevron its padding. */
+  .vt-item:has(> .vt-drop) > .vt-tab {
+    padding-inline-end: var(--grim-space-2);
+  }
+  .vt-tab:hover,
+  .vt-drop:hover {
+    color: var(--grim-color-fg);
+  }
+  .vt-tab[aria-pressed="true"],
+  .vt-item:has(> .vt-tab[aria-pressed="true"]) > .vt-drop {
+    border-bottom-color: var(--grim-color-accent);
+  }
+  .vt-tab[aria-pressed="true"] {
+    color: var(--grim-color-fg);
+    font-weight: 600;
+  }
+  .vt-name {
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .vt-drop {
+    /* The icon and its padding would be under 24px wide, the smallest tap target (WCAG 2.5.8). */
+    justify-content: center;
+    min-width: 1.5rem;
+    padding: 0 var(--grim-space-2);
+  }
+  /* A bookmark's three dots show on the selected tab only, so the strip stays quiet. Keyboard focus and an
+     open menu show them too, so every bookmark's menu is reachable without a pointer. */
+  .vt-item[data-movable]:not(:has(> .vt-tab[aria-pressed="true"], :focus-visible), [data-open]) > .vt-drop {
+    display: none;
+  }
+  /* The open hand is the only sign that a bookmark can be dragged; the three dots keep the pointer. */
+  [data-movable] > .vt-tab {
+    cursor: grab;
+  }
+  .vt-item[data-movable]:not(:has(> .vt-tab[aria-pressed="true"], :focus-visible), [data-open]) > .vt-tab {
+    padding-inline-end: var(--grim-space-4);
+  }
+  .vt-item[data-movable] > .vt-drop svg {
+    animation: vt-more var(--grim-duration-base) ease;
+  }
+  @keyframes vt-more {
+    from {
+      opacity: 0;
+      transform: translateX(calc(-1 * var(--grim-space-2)));
+    }
+  }
+  .vt-tab:focus-visible,
+  .vt-drop:focus-visible,
+  .vp-search:focus-visible,
+  .vp-flip:focus-visible,
+  .vp-pick:focus-visible,
+  .vp-act:focus-visible,
+  .vp-new:focus-visible,
+  .view-link:focus-visible,
+  .view-state-all:focus-visible {
+    outline: 2px solid var(--grim-color-accent);
+    outline-offset: -2px;
+  }
+
+  /* The picker and the tab menus: popovers seated by the island, kept inside the viewport. */
+  .view-picker {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: 20rem;
+    max-width: calc(100vw - 1rem);
+    padding: var(--grim-space-2);
+    overflow: hidden;
+    border: var(--grim-border-width) solid var(--grim-color-border);
+    border-radius: var(--grim-radius-control);
+    background: var(--grim-color-card);
+    color: var(--grim-color-fg);
+    box-shadow: var(--grim-shadow-raised);
+  }
+  .view-picker:popover-open {
+    display: flex;
+    flex-direction: column;
+  }
+  .view-menu {
+    font-size: var(--grim-text-sm);
+  }
+  .vm-actions {
+    display: flex;
+    flex-direction: column;
+  }
+  /* The rows under "Views inside" match the action items above them. */
+  .view-menu .vp-row {
+    min-height: 1.75rem;
+  }
+  .view-menu .vp-pick {
+    font-size: inherit;
+  }
+  .vm-sep {
+    margin: var(--grim-space-2) var(--grim-space-4);
+    border-top: var(--grim-border-width) solid var(--grim-color-border);
+  }
+  .vm-actions .ve-item {
+    width: 100%;
+  }
+  .vp-search {
+    margin-bottom: var(--grim-space-2);
+    border: var(--grim-border-width) solid var(--grim-color-border);
+    border-radius: var(--grim-radius-inset);
+    background: var(--grim-color-bg);
+    padding: var(--grim-space-3) var(--grim-space-4);
+    color: var(--grim-color-fg);
+    font: inherit;
+    font-size: var(--grim-text-sm);
+  }
+  .vp-scroll {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 22rem;
+    overflow-y: auto;
+  }
+  .vp-cap {
+    flex: none;
+    margin: 0;
+    padding: var(--grim-space-3) var(--grim-space-4) var(--grim-space-1);
+    color: var(--grim-color-muted);
+    font-size: var(--grim-text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .vp-cap[data-rule] {
+    border-top: var(--grim-border-width) solid var(--grim-color-border);
+  }
+  .vp-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .vp-row {
+    display: flex;
+    align-items: stretch;
+    min-height: 1.5rem;
+    padding-inline-start: 0.15rem;
+  }
+  .vp-row[data-selected] {
+    background: var(--grim-color-accent-soft);
+  }
+  .vp-row:hover:not([data-selected]),
+  .vp-row:focus-within:not([data-selected]) {
+    background: var(--grim-color-chip-bg);
+  }
+  .vp-indent {
+    flex: none;
+  }
+  .vp-flip {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.5rem;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--grim-color-muted);
+  }
+  button.vp-flip {
+    cursor: pointer;
+  }
+  .vp-pick {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: var(--grim-space-3);
+    border: none;
+    background: none;
+    padding: var(--grim-space-1) var(--grim-space-2);
+    color: var(--grim-color-fg);
+    font: inherit;
+    font-size: var(--grim-text-sm);
+    text-align: start;
+    cursor: pointer;
+  }
+  .vp-pick .view-icon,
+  .vp-pick svg {
+    flex: none;
+    color: var(--grim-color-muted);
+  }
+  .vp-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .vp-row[data-saved] .vp-name {
+    font-family: ui-monospace, "SFMono-Regular", monospace;
+  }
+  .vp-note {
+    flex: 1;
+    color: var(--grim-color-muted);
+    font-size: var(--grim-text-xs);
+    white-space: nowrap;
+  }
+  /* Present for the keyboard (focusable at opacity 0) and shown on hover or focus. */
+  .vp-actions {
+    display: inline-flex;
+    flex: none;
+    align-items: stretch;
+    opacity: 0;
+  }
+  .vp-row:hover .vp-actions,
+  .vp-actions:focus-within {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .vp-actions {
+      opacity: 1;
+    }
+  }
+  .vp-act {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    border: none;
+    background: none;
+    padding: 0 var(--grim-space-2);
+    color: var(--grim-color-muted);
+    cursor: pointer;
+  }
+  .vp-act:hover,
+  .vp-act[data-on] {
+    color: var(--grim-color-accent);
+  }
+  /* The site's icon rule sets fill to none, which beats the attribute on the icon. */
+  .vp-act[aria-pressed="true"] svg {
+    fill: currentColor;
+  }
+  .vp-act[aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .vp-count {
+    flex: none;
+    align-self: center;
+    min-width: 2.25rem;
+    padding-inline: var(--grim-space-2) var(--grim-space-4);
+    color: var(--grim-color-muted);
+    font-size: var(--grim-text-xs);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+  .vp-empty {
+    margin: 0;
+    padding: var(--grim-space-3) var(--grim-space-4);
+    color: var(--grim-color-muted);
+    font-size: var(--grim-text-sm);
+  }
+  .vp-foot {
+    flex: none;
+    margin-top: var(--grim-space-2);
+    padding-top: var(--grim-space-2);
+    border-top: var(--grim-border-width) solid var(--grim-color-border);
+  }
+  .vp-new {
+    display: flex;
+    align-items: center;
+    gap: var(--grim-space-4);
+    width: 100%;
+    min-height: 1.5rem;
+    border: none;
+    background: none;
+    padding: var(--grim-space-3) var(--grim-space-4);
+    color: var(--grim-color-fg);
+    font: inherit;
+    font-size: var(--grim-text-sm);
+    text-align: start;
+    cursor: pointer;
+  }
+  .vp-new svg {
+    color: var(--grim-color-muted);
+  }
+
+  /* What a view does to the list, after the stamp in the count line. */
+  .index-updated:has(+ .view-state) {
+    margin-right: 0;
+  }
+  .view-state {
+    display: inline-flex;
+    align-self: end;
+    gap: var(--grim-space-4);
+    margin-right: auto;
+    color: var(--grim-color-muted);
+    font-size: var(--grim-text-sm);
+  }
+  .view-state > *::before {
+    content: "·";
+    display: inline-block;
+    margin-right: var(--grim-space-4);
+  }
+  .view-state-all {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline dotted;
+    text-underline-offset: 0.2em;
+    cursor: pointer;
+  }
+  .view-state-all:hover {
+    color: var(--grim-color-accent);
+  }
+
+  /* Problems a view hit, under the strip. */
+  .view-notices {
+    display: flex;
+    flex-direction: column;
+    gap: var(--grim-space-2);
+    margin-bottom: var(--grim-space-4);
+    font-size: var(--grim-text-sm);
+  }
+  .view-notice {
+    margin: 0;
+    color: var(--grim-color-muted);
+  }
+  .view-notice-warn {
+    color: var(--grim-color-deprecated);
+  }
+  .view-link {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--grim-color-accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  /* The editor sits left of the list in one row; below the width both fit it stacks above. */
+  .catalog-body {
+    display: block;
+  }
+  .catalog-body[data-editing] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--grim-space-6);
+  }
+  .catalog-body[data-editing] > .catalog-list {
+    flex: 999 1 30rem;
+    min-width: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .vt-list[data-ink="move"] .vt-ink,
+    .vt-list[data-sorting] .vt-item[data-movable]:not([data-dragging]),
+    .vt-drop svg,
+    .ve-swap > * {
+      transition: none;
+      animation: none;
+    }
+
+  }
+  @media (max-width: 54rem) {
+    .view-editor {
+      position: static;
+      max-width: none;
+    }
+  }
+  @media (max-width: 40rem) {
+    .vt-name {
+      max-width: 8rem;
+    }
+  }
+}
