@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "default": "fraud",
+  "icons": {
+    "x-acme": {
+      "path": "c/v/sha256/f4c04c2bed6dbefc23ec6a3955af3badd9d309dc13fbb9acb446513eec3b2add.png",
+      "type": "image/png"
+    }
+  },
+  "views": [
+    {
+      "id": "acme",
+      "parent": null,
+      "depth": 1,
+      "name": "Acme",
+      "description": null,
+      "icon": "building",
+      "include": [
+        "acme/*"
+      ],
+      "exclude": [
+        "**/legacy-*"
+      ],
+      "effective": {
+        "include": [
+          "acme/*"
+        ],
+        "exclude": [
+          "**/legacy-*"
+        ]
+      },
+      "count": 1
+    },
+    {
+      "id": "payments",
+      "parent": "acme",
+      "depth": 2,
+      "name": "Payments",
+      "description": null,
+      "icon": "x-acme",
+      "include": [
+        "acme/payments/*"
+      ],
+      "exclude": [],
+      "effective": {
+        "include": [
+          "acme/*",
+          "acme/payments/*"
+        ],
+        "exclude": [
+          "**/legacy-*"
+        ]
+      },
+      "count": 2
+    },
+    {
+      "id": "cards",
+      "parent": "payments",
+      "depth": 3,
+      "name": "Cards",
+      "description": null,
+      "icon": null,
+      "include": [
+        "acme/payments/cards/*"
+      ],
+      "exclude": [],
+      "effective": {
+        "include": [
+          "acme/*",
+          "acme/payments/*",
+          "acme/payments/cards/*"
+        ],
+        "exclude": [
+          "**/legacy-*"
+        ]
+      },
+      "count": 2
+    },
+    {
+      "id": "fraud",
+      "parent": "cards",
+      "depth": 4,
+      "name": "Fraud",
+      "description": "Fraud detection team",
+      "icon": null,
+      "include": [
+        "acme/payments/cards/fraud/**"
+      ],
+      "exclude": [],
+      "effective": {
+        "include": [
+          "acme/*",
+          "acme/payments/*",
+          "acme/payments/cards/*",
+          "acme/payments/cards/fraud/**"
+        ],
+        "exclude": [
+          "**/legacy-*"
+        ]
+      },
+      "count": 4
+    }
+  ]
+}

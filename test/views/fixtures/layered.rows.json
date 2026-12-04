@@ -1,0 +1,20 @@
+[
+  {
+    "ref": "ghcr.io/acme/lint"
+  },
+  {
+    "ref": "ghcr.io/acme/payments/ledger"
+  },
+  {
+    "ref": "ghcr.io/acme/payments/cards/fraud/scorer"
+  },
+  {
+    "ref": "ghcr.io/acme/payments/cards/fraud/ml/model"
+  },
+  {
+    "ref": "ghcr.io/acme/payments/loans/x"
+  },
+  {
+    "ref": "ghcr.io/acme/legacy-tool"
+  }
+]

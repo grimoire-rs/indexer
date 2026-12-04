@@ -322,7 +322,7 @@ export interface LoadedMarketplace {
 }
 
 /** `target`'s real path when it lies inside `base` (a real path), else null; a missing target is null. */
-function inside(base: string, target: string): string | null {
+export function inside(base: string, target: string): string | null {
   let real: string;
   try {
     real = fs.realpathSync(target);
