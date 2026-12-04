@@ -76,6 +76,16 @@ describe("readRoot", () => {
     expect(got?.stats).toEqual({ sha256: "b".repeat(64), size: 5 });
   });
 
+  it("reads the views slot: a valid ref is kept, null or absent is none", async () => {
+    stubFetch(() => ({ body: root({ views: { sha256: HEX, size: 7 } }) }));
+    expect((await readRoot(SITE) as { views?: unknown } | null)?.views).toEqual({ sha256: HEX, size: 7 });
+    stubFetch(() => ({ body: root({ views: null }) }));
+    expect((await readRoot(SITE) as { views?: unknown } | null)?.views).toBeNull();
+    stubFetch(() => ({ body: root() }));
+    expect((await readRoot(SITE) as { views?: unknown } | null)?.views).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("uses a fresh nonce per read, so an edge cache cannot serve the previous generation", async () => {
     const calls = stubFetch(() => ({ body: root() }));
     await readRoot(SITE);
@@ -101,6 +111,7 @@ describe("readRoot", () => {
     ["an untyped planes.enrich", { body: root({ planes: { catalog: null, enrich: "x" } }) }],
     ["a malformed digest", { body: root({ planes: { catalog: null, enrich: { sha256: "../x", size: 1 } } }) }],
     ["a malformed stats ref", { body: root({ stats: { sha256: HEX } }) }],
+    ["a malformed views ref", { body: root({ views: { sha256: HEX } }) }],
   ])("warns and returns no root for %s", async (_name, route) => {
     stubFetch(() => route);
     expect(await readRoot(SITE)).toBeNull();

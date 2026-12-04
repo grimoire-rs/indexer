@@ -322,7 +322,7 @@ describe("build", () => {
 
     it("publishes the handed-off generation and plane, with every plane file in dist/c", async () => {
       const future = Math.floor(Date.now() / 1000) + 5000;
-      const h = enriched({ flat: null, generated_at: "x", generation: future, planes: { catalog: null, enrich: null }, schema: 1, search: null, stats: null });
+      const h = enriched({ flat: null, generated_at: "x", generation: future, planes: { catalog: null, enrich: null }, schema: 1, search: null, stats: null, views: null });
       const fetchSpy = denyNetwork();
 
       expect(await run(["node", "grim-indexer", "build", dir])).toBe(0);

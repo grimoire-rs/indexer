@@ -61,7 +61,9 @@ function parseRoot(text: string): Root | null {
   const enrich = slot(planes.enrich);
   const flat = slot(r.flat);
   const stats = slot(r.stats);
-  if (enrich === undefined || flat === undefined || stats === undefined) return null;
+  // A root from before views has no slot: that is none, not malformed.
+  const views = r.views === undefined ? null : slot(r.views);
+  if (enrich === undefined || flat === undefined || stats === undefined || views === undefined) return null;
   return {
     flat,
     generated_at: typeof r.generated_at === "string" ? r.generated_at : "",
@@ -70,7 +72,8 @@ function parseRoot(text: string): Root | null {
     schema: 1,
     search: asBlobRef(r.search),
     stats,
-  };
+    views,
+  } as Root;
 }
 
 /**

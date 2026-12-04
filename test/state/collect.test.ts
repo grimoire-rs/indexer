@@ -47,7 +47,7 @@ function planned(h: ReturnType<typeof handOff>) {
 const hand = (published: { generation: number } | null = null): ReturnType<typeof handOff> =>
   handOff(root, store, {
     now: NOW,
-    published: published && { flat: null, generated_at: "x", generation: published.generation, planes: { catalog: null, enrich: null }, schema: 1, search: null, stats: null },
+    published: published && { flat: null, generated_at: "x", generation: published.generation, planes: { catalog: null, enrich: null }, schema: 1, search: null, stats: null, views: null },
     restored: null,
   });
 

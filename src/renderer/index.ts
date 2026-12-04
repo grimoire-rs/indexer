@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
 // `mkdirSync` for the same reason, one caller down — see `ensureThemeDir`.
 // `readFileSync` too, for `indexerVersion` below: the manifest is read at
 // call time rather than imported, and nothing here is on a hot path.
-import { mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +44,8 @@ import { markdownProcessor } from "./markdown.js";
 import { postProcessSite } from "./postprocess.js";
 import { capPages } from "./pagecap.js";
 import { prepareSiteSearch } from "./site-search.js";
+import { publishSiteViews, type SiteViews } from "./site-views.js";
+import type { ViewsFile } from "../views/types.js";
 import { writeSitemap } from "./sitemap.js";
 
 export interface BuildSiteOptions {
@@ -58,6 +60,8 @@ export interface BuildSiteOptions {
    * fixture needs a page's full content.
    */
   pageCap?: number;
+  /** The validated `views.toml`; its list is compiled over the catalog's rows and published to `c/v/`. */
+  views?: ViewsFile | null;
 }
 
 export interface DevSiteOptions extends BuildSiteOptions {
@@ -80,6 +84,8 @@ export interface DevSiteOptions extends BuildSiteOptions {
 /** A running dev server. `stop()` also removes the staged directory. */
 export interface DevServer {
   url: string;
+  /** The view list's row-dependent warnings, as `SiteFacts.viewsWarnings`. */
+  viewsWarnings: string[];
   stop(): Promise<void>;
 }
 
@@ -119,6 +125,22 @@ const bundlePreactRenderer = {
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** Astro `srcDir` — pages, layouts, components, content config. */
 export const ASTRO_SRC_DIR = path.join(here, "astro");
+/**
+ * The staged tree holds only `astro/`, so the page libraries' relative import
+ * of the shared `views/` modules (`../../../views/glob.js`) would land in the
+ * index repo. This points those specifiers at the renderer's own copy, which
+ * is `dist/views` when shipped and `src/views` from source.
+ */
+const sharedViews = {
+  name: "grim-indexer:shared-views",
+  enforce: "pre" as const,
+  resolveId(source: string) {
+    const match = /^(?:\.\.\/)+views\/(glob|rules|types)\.js$/.exec(source);
+    if (match === null) return null;
+    const base = path.join(here, "..", "views", match[1]!);
+    return existsSync(`${base}.js`) ? `${base}.js` : `${base}.ts`;
+  },
+};
 /** Default `public/` layer; holds the fallback favicon. */
 export const DEFAULT_PUBLIC_DIR = path.join(here, "public");
 
@@ -974,8 +996,8 @@ function inlineConfig(
   opts: BuildSiteOptions,
   staged: Awaited<ReturnType<typeof stage>>,
   {
-    config, packages, marketplace, siteMode, builtAt, base, digests,
-  }: Awaited<ReturnType<typeof resolveInputs>> & Pick<GrimoireData, "digests">,
+    config, packages, marketplace, siteMode, builtAt, base, digests, defaultView,
+  }: Awaited<ReturnType<typeof resolveInputs>> & Pick<GrimoireData, "digests" | "defaultView">,
   dev: boolean,
 ) {
   return {
@@ -1007,7 +1029,7 @@ function inlineConfig(
       define: {
         // Dev serves no stats blob, so a windowed catalog would sort by rating
         // from rows that carry none: dev inlines every card.
-        __GRIMOIRE_DATA__: JSON.stringify({ config, packages, marketplace, siteMode, builtAt, legacy: opts.config.sync?.legacy ?? true, digests, inlineCatalog: dev || staged.inlineCatalog }),
+        __GRIMOIRE_DATA__: JSON.stringify({ config, packages, marketplace, siteMode, builtAt, legacy: opts.config.sync?.legacy ?? true, digests, defaultView, inlineCatalog: dev || staged.inlineCatalog }),
         __GRIMOIRE_BASE__: JSON.stringify(base),
         __GRIMOIRE_DEV__: JSON.stringify(dev),
       },
@@ -1038,7 +1060,7 @@ function inlineConfig(
       // every page that uses it; the layout's script is meant to be one
       // cached file, and a `/p/` page is byte-capped.
       build: { assetsInlineLimit: (file: string) => (file.endsWith(".js") ? false : undefined) },
-      plugins: [bundlePreactRenderer],
+      plugins: [sharedViews, bundlePreactRenderer],
     },
   };
 }
@@ -1102,11 +1124,18 @@ function keepAstroOffline(): void {
 }
 
 /** The hashes the page names; the sizes stay with `SiteFacts`. */
-const digestsOf = (d: SiteDigests, css: string | null): GrimoireData["digests"] => ({
-  search: d.search?.sha256 ?? null,
-  stats: d.stats?.sha256 ?? null,
-  css,
-});
+const digestsOf = (d: SiteDigests, css: string | null, views: SiteViews | null): GrimoireData["digests"] => {
+  const fallback = views?.list.views.find((v) => v.id === views.list.default);
+  return {
+    search: d.search?.sha256 ?? null,
+    stats: d.stats?.sha256 ?? null,
+    css,
+    views:
+      views === null
+        ? null
+        : { sha256: views.ref.sha256, size: views.ref.size, default: views.list.default, defaultCount: fallback?.count ?? null, defaultName: fallback?.name ?? null, defaultIcon: fallback?.icon ?? null },
+  };
+};
 
 /**
  * Publish the joined `theme.css` + `customCss` as one stylesheet under
@@ -1154,10 +1183,12 @@ export async function buildSite(opts: BuildSiteOptions): Promise<SiteFacts> {
   const statsBytes = inputs.stats ? Buffer.from(`${JSON.stringify(inputs.stats)}\n`) : null;
   if (statsBytes) await fs.writeFile(path.join(opts.outDir, STATS_PUBLISHED), statsBytes);
   const published = prepareSiteSearch(opts.outDir, inputs.packages, statsBytes, inputs.siteMode);
+  // A marketplace-only site serves no packages, so a view list over it would be empty.
+  const views = opts.views && inputs.siteMode !== "marketplace" ? publishSiteViews(opts.outDir, opts.views, inputs.packages) : null;
   const css = await publishCss(opts.outDir, inputs.css);
   // Same route as `stats.json`: `outDir` is `stage`'s last `public/` layer.
   const staged = await stage(opts.root, opts.outDir, undefined, inputs.marketplaceFiles, inputs.base.replace(/\/$/, ""), inputs.themePackage);
-  const astro = inlineConfig(opts, staged, { ...inputs, digests: digestsOf(published, css) }, false);
+  const astro = inlineConfig(opts, staged, { ...inputs, digests: digestsOf(published, css, views), defaultView: views?.defaultRules ?? null }, false);
   // The registry is per process: without this, a second build in the same
   // process ships the first one's rules and a different sheet hash.
   SHIKI_CLASSES.clearRegistry();
@@ -1207,7 +1238,7 @@ export async function buildSite(opts: BuildSiteOptions): Promise<SiteFacts> {
     },
     opts.outDir,
   );
-  return { ...published, astroMs, astroDirBytes, pages };
+  return { ...published, astroMs, astroDirBytes, pages, views: views?.ref ?? null, viewsWarnings: views?.warnings ?? [] };
 }
 
 /**
@@ -1401,8 +1432,10 @@ export async function devSite(opts: DevSiteOptions): Promise<DevServer> {
   keepAstroOffline();
   const inputs = await resolveInputs(opts);
   const css = await publishCss(opts.outDir, inputs.css);
+  // Before `stage`, as in `buildSite`: `outDir` is its last `public/` layer.
+  const views = opts.views && inputs.siteMode !== "marketplace" ? publishSiteViews(opts.outDir, opts.views, inputs.packages) : null;
   const staged = await stage(opts.root, opts.outDir, opts.srcDir, inputs.marketplaceFiles, inputs.base.replace(/\/$/, ""), inputs.themePackage);
-  const astro = inlineConfig(opts, staged, { ...inputs, digests: { search: null, stats: null, css } }, true);
+  const astro = inlineConfig(opts, staged, { ...inputs, digests: digestsOf({ search: null, stats: null }, css, views), defaultView: views?.defaultRules ?? null }, true);
   const cwd = process.cwd();
   process.chdir(staged.dir);
   try {
@@ -1424,6 +1457,7 @@ export async function devSite(opts: DevSiteOptions): Promise<DevServer> {
     let stopped = false;
     return {
       url: `http://${host}:${port}${astro.base}`,
+      viewsWarnings: views?.warnings ?? [],
       async stop() {
         // Check and set before the first `await`, so two overlapping calls
         // cannot both get past it.

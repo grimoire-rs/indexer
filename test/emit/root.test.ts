@@ -44,6 +44,32 @@ const putSearch = (at = dist): void => {
   fs.writeFileSync(path.join(at, searchPath), gzipDeterministic(searchBytes));
 };
 
+describe("the view list in the root", () => {
+  const list = Buffer.from('{"schema":1,"default":null,"icons":{},"views":[]}');
+  const ref = { sha256: sha(list), size: list.length };
+  const rel = `c/v/sha256/${ref.sha256}.json.gz`;
+
+  it("names the view list the renderer wrote and leaves it alone", () => {
+    fs.mkdirSync(path.join(dist, "c/v/sha256"), { recursive: true });
+    fs.writeFileSync(path.join(dist, rel), gzipDeterministic(list));
+    const before = read(rel);
+    const root = emitPublished(dist, { ...input, views: ref, sync: sync("anchored") });
+    expect(root.views).toEqual(ref);
+    expect(JSON.parse(read("c/root.json").toString("utf8")).views).toEqual(ref);
+    expect(read(rel).equals(before)).toBe(true);
+  });
+
+  it("a root naming a view list that is not in dist/ throws before the root is written", () => {
+    expect(() => emitPublished(dist, { ...input, views: ref, sync: sync("anchored") })).toThrow(rel);
+    expect(fs.existsSync(path.join(dist, "c/root.json"))).toBe(false);
+  });
+
+  it("views is always present, null without a views.toml", () => {
+    emitPublished(dist, { ...input, sync: sync("anchored") });
+    expect(JSON.parse(read("c/root.json").toString("utf8"))).toHaveProperty("views", null);
+  });
+});
+
 describe("nextGeneration", () => {
   const now = new Date(1_792_000_000_999);
   const s = 1_792_000_000;
@@ -86,6 +112,7 @@ describe("emitPublished", () => {
       schema: 1,
       search: null,
       stats: { sha256: sha(statsJson), size: statsJson.length },
+      views: null,
     });
     expect(fs.readdirSync(path.join(dist, "c/f/sha256"))).toEqual([`${sha(statsJson)}.json.gz`]);
   });

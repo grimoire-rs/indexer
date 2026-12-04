@@ -32,6 +32,8 @@ export interface Root {
   search: BlobRef | null;
   /** `null` when the build has no `stats.json`. */
   stats: BlobRef | null;
+  /** The published view list, or `null` when the index has no `views.toml`. Grim ignores it. */
+  views: BlobRef | null;
 }
 
 export interface PublishedInput {
@@ -45,6 +47,8 @@ export interface PublishedInput {
   sync: SyncConfig;
   /** The search file the renderer already wrote to `c/q/`; this module never writes it. Default `null`. */
   search?: BlobRef | null;
+  /** The view list the renderer already wrote to `c/v/`; checked, never written. Default `null`. */
+  views?: BlobRef | null;
 }
 
 const put = (dist: string, rel: string, data: Uint8Array | string): void => {
@@ -74,6 +78,13 @@ export function emitPublished(dist: string, input: PublishedInput): Root {
       throw new Error(`the root names the search file ${rel}, which is not in ${dist}`);
     }
   }
+  const views = input.views ?? null;
+  if (views) {
+    const rel = `c/v/sha256/${views.sha256}.json.gz`;
+    if (!fs.statSync(path.join(dist, rel), { throwIfNoEntry: false })?.isFile()) {
+      throw new Error(`the root names the view list ${rel}, which is not in ${dist}`);
+    }
+  }
   const all = pack(input.allJson);
   const stats = input.statsJson ? pack(input.statsJson) : null;
   const blob = (p: { ref: BlobRef; gz: Buffer }): void => put(dist, `c/f/sha256/${p.ref.sha256}.json.gz`, p.gz);
@@ -93,6 +104,7 @@ export function emitPublished(dist: string, input: PublishedInput): Root {
     schema: 1,
     search,
     stats: stats?.ref ?? null,
+    views,
   };
   put(dist, "c/root.json", serializeDeterministic(root, { trailingNewline: true }));
   return root;
@@ -127,6 +139,7 @@ export function publishDist(
   handoff: { generation: number; planeRef: BlobRef | null } | null = null,
   now = new Date(),
   search: BlobRef | null = null,
+  views: BlobRef | null = null,
 ): Root {
   const statsFile = path.join(dist, "stats.json");
   return emitPublished(dist, {
@@ -137,5 +150,6 @@ export function publishDist(
     generatedAt: now.toISOString().replace(/\.\d+Z$/, "Z"),
     sync,
     search,
+    views,
   });
 }

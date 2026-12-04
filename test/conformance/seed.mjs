@@ -173,3 +173,35 @@ export const stats = {
       ]),
   ),
 };
+
+/** The index's `views.toml`: three levels, a default, an `x-` icon, every pattern valid under every rule. */
+export const VIEWS_TOML = `schema = 1
+default = "acme"
+
+[icons]
+x-acme = "views/icons/acme.png"
+
+[[views]]
+id = "acme"
+name = "Acme"
+icon = "x-acme"
+include = ["acme/*"]
+exclude = ["**/dup-*"]
+
+[[views]]
+id = "acme-skills"
+parent = "acme"
+name = "Acme skills"
+description = "Skills published by Acme"
+icon = "book"
+include = ["acme/skill-*"]
+
+[[views]]
+id = "globex"
+name = "Globex"
+include = ["globex/*"]
+`;
+
+/** The icon `views.toml` names: a 1x1 PNG, base64. */
+export const VIEW_ICON_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==";

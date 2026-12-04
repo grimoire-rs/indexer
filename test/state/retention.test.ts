@@ -44,6 +44,7 @@ const rootNaming = (extra: Partial<Root>): Root => ({
   schema: 1,
   search: null,
   stats: null,
+  views: null,
   ...extra,
 });
 

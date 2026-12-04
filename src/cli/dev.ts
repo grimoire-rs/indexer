@@ -60,31 +60,36 @@ export async function dev(root: string, flags: DevFlags): Promise<ExitCode> {
   const port = resolvePort(flags.port);
   const host = resolveHost(flags.host);
 
-  const [{ loadConfig }, { compileIndex }, { devSite }, { publishDist }, { stageHandoff }] = await Promise.all([
+  const [{ loadConfig }, { compileIndex }, { devSite }, { publishDist }, { stageHandoff }, { loadViews }] = await Promise.all([
     import("../config.js"),
     import("../data/index.js"),
     import("../renderer/index.js"),
     import("../emit/root.js"),
     import("../state/handoff.js"),
+    import("../views/file.js"),
   ]);
 
   const loaded = await loadConfig(rootDir);
   // Nothing says where this index is hosted: name the dev server rather than
   // the built-in default, which is another index's URL.
   const config = loaded.site === undefined ? { ...loaded, site: `http://localhost:${port ?? 4321}` } : loaded;
+  // Before anything is compiled: a malformed file fails `dev` as it fails `build`.
+  const { file: views, warnings: viewWarnings } = loadViews(rootDir, { registryAlias: config.registry?.alias ?? null });
+  for (const w of viewWarnings) console.warn(`warn: ${w}`);
   const { count, namespaces } = await compileIndex({ root: rootDir, outDir });
   // Before the server stages `outDir` as its public layer; dev has no stats.json
   // to name, since only the build step writes one. Nor a search file: dev is
   // never deployed, so its root keeps `search` null (IX-R15).
   publishDist(outDir, config.sync, stageHandoff(rootDir, outDir));
-  const server = await devSite({ root: rootDir, outDir, config, port, host });
+  const server = await devSite({ root: rootDir, outDir, config, views, port, host });
+  for (const w of server.viewsWarnings) console.warn(`warn: ${w}`);
 
   console.log(`\n  ${server.url}\n`);
   console.log(`  ${count} package(s) across ${namespaces.length} namespace(s)`);
   // `index.config.json` is read once, at boot, and baked into the bundle — the
   // same thing a build does. Say so, or an edit that appears to do nothing
   // reads as a bug in the renderer.
-  console.log("  editing index/ or index.config.json? restart to pick it up\n");
+  console.log("  editing index/, views.toml or index.config.json? restart to pick it up\n");
 
   // The server owns the process from here. Astro's dev server keeps the event
   // loop alive on its own, but the promise is what stops `run` from returning
