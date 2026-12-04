@@ -1,0 +1,32 @@
+schema = 1
+default = "fraud"                       # optional, an existing view id
+
+[icons]                                 # optional, index-supplied icons
+x-acme = "views/icons/acme.png"
+
+[[views]]
+id = "acme"
+name = "Acme"
+icon = "building"
+include = ["acme/*"]
+exclude = ["**/legacy-*"]
+
+[[views]]
+id = "payments"
+parent = "acme"
+name = "Payments"
+icon = "x-acme"
+include = ["acme/payments/*"]
+
+[[views]]
+id = "cards"
+parent = "payments"
+name = "Cards"
+include = ["acme/payments/cards/*"]
+
+[[views]]
+id = "fraud"
+parent = "cards"
+name = "Fraud"
+description = "Fraud detection team"
+include = ["acme/payments/cards/fraud/**"]
