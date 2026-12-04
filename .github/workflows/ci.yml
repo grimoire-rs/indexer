@@ -122,6 +122,25 @@ jobs:
       - run: ocx run -g default,node24 -- npm run conformance:check
         env:
           GRIM_CHECKOUT: .grim
+      # C-116: the registry command the site prints, run by the pinned grim
+      # release, must browse what the site matcher admits. The musl build is
+      # static, so it runs on any runner; the .sha256 sidecar is verified.
+      - name: Install the pinned grim release
+        env:
+          TAG: ${{ steps.pin.outputs.tag }}
+        run: |
+          asset=grimoire-x86_64-unknown-linux-musl
+          base="https://github.com/grimoire-rs/grimoire/releases/download/${TAG}"
+          mkdir -p "$RUNNER_TEMP/grim-release"
+          cd "$RUNNER_TEMP/grim-release"
+          curl -fsSL --retry 3 -O "${base}/${asset}.tar.gz" -O "${base}/${asset}.tar.gz.sha256"
+          sha256sum -c "${asset}.tar.gz.sha256"
+          tar xzf "${asset}.tar.gz"
+          echo "GRIM_E2E_BIN=${RUNNER_TEMP}/grim-release/${asset}/grim" >> "$GITHUB_ENV"
+      - run: ocx run -g default,node24 -- npx vitest run test/conformance/views-e2e.test.ts
+        env:
+          GRIM_E2E_REQUIRED: "1"
+          GRIM_BIN: ${{ env.GRIM_E2E_BIN }}
 
   # test/live: publishes to a scratch registry, then runs enrich and build over
   # it with a real grim. The suite reads grim output no release carries yet, so
