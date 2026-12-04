@@ -176,6 +176,12 @@ and per path or project member, naming the plugin and the member, so the
 reviewer sees what would break. See [Security and
 trust](../explanation/security-and-trust-model.md).
 
+## Views
+
+There is no `views` key. An index declares its views in `views.toml` at the
+repository root. See [Views](views.md). `registry.alias` may not equal a view
+`id`.
+
 ## Appearance
 
 | Key | Type | Default | Effect |

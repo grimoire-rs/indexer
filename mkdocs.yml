@@ -113,6 +113,7 @@ nav:
       - Theme overlay: reference/theme-overlay.md
       - Theme tokens: reference/theme-tokens.md
       - Data slots: reference/data-slots.md
+      - Views: reference/views.md
       - Output layout: reference/output-layout.md
       - stats.json sidecar: reference/stats-sidecar.md
   - Explanation:

@@ -2,6 +2,15 @@
 
 What an operator sees when a release changes how the site is built, newest first.
 
+## Index views {#index-views}
+
+Unreleased. An index that adds no `views.toml` sees one change: `c/root.json`
+gains `"views": null`. Packages, pages and every frozen path are unchanged.
+
+Adding a [`views.toml`](../reference/views.md) makes the build write the view
+list under `c/v/` and the site show view tabs. Every change to `views.toml` or
+`views/icons/` then needs maintainer review in `grim-indexer validate`.
+
 ## SVG logos {#svg-logos}
 
 Package and marketplace plugin logos may be SVG. One is published byte for
