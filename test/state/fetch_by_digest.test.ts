@@ -126,6 +126,7 @@ describe("the previous closure's stage (stagePreviousClosure)", () => {
     schema: 1,
     search: null,
     stats: null,
+    views: null,
   };
   const warned = (): string => vi.mocked(console.warn).mock.calls.flat().join("\n");
 

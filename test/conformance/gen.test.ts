@@ -125,10 +125,10 @@ describe("the conformance tree generator", () => {
   it("contract:I1 IX-R42 a .gz entry's manifest sha256 is its file-name hex and its size the inflated length", () => {
     const manifest = JSON.parse(need("MANIFEST.json").toString("utf8")) as { files: Record<string, { sha256: string; size: number }> };
     const gz = Object.keys(manifest.files).filter((rel) => rel.endsWith(".gz"));
-    expect(gz).toHaveLength(2);
+    expect(gz).toHaveLength(3);
     for (const rel of gz) {
       const entry = manifest.files[rel];
-      expect(rel, rel).toBe(`c/f/sha256/${entry?.sha256}.json.gz`);
+      expect(rel, rel).toMatch(new RegExp(`^c/[fv]/sha256/${entry?.sha256}\\.json\\.gz$`));
       expect(entry?.size, rel).toBe(gunzipSync(need(rel)).length);
       expect(entry?.size, rel).not.toBe(need(rel).length);
     }
@@ -143,6 +143,8 @@ describe("the conformance tree generator", () => {
       "c/p/sha256/<sha256>.json",
       "c/root.json",
       "c/s/sha256/<sha256>.json",
+      "c/v/sha256/<sha256>.json.gz",
+      "c/v/sha256/<sha256>.png",
       "stats.json",
     ]);
   });
@@ -183,6 +185,16 @@ describe("the conformance tree generator", () => {
     expect(root.planes).toEqual({ catalog: null, enrich: { sha256: sha(need(planeName ?? "")), size: need(planeName ?? "").length } });
     expect(root.schema).toBe(1);
     expect(root.search).toBeNull();
+    // The view list inflates to the bytes its root ref describes; the icon is named by its own digest.
+    const views = root.views as { sha256: string; size: number };
+    const viewsRel = `c/v/sha256/${views.sha256}.json.gz`;
+    const inflatedViews = gunzipSync(need(viewsRel));
+    expect(views).toEqual({ sha256: sha(inflatedViews), size: inflatedViews.length });
+    const list = JSON.parse(inflatedViews.toString("utf8")) as { default: string; icons: Record<string, { path: string }>; views: { id: string; count: number }[] };
+    expect(list.default).toBe("acme");
+    expect(list.views.map((v) => v.id)).toEqual(["acme", "acme-skills", "globex"]);
+    expect(list.views.every((v) => v.count > 0)).toBe(true);
+    expect(list.icons["x-acme"]?.path).toBe(`c/v/sha256/${sha(need(list.icons["x-acme"]!.path))}.png`);
     const now = (json("MANIFEST.json").generator as Rec).now as string;
     expect(root.generated_at).toBe(now);
     expect(root.generation).toBe(Math.floor(Date.parse(now) / 1000));

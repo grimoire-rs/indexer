@@ -16,18 +16,23 @@ import { BlobStore, readHashed } from "./blobstore.js";
 import { fetchByDigest } from "./fetch.js";
 import { STATE_DIR } from "./handoff.js";
 import { SHARD_CAP } from "./plane.js";
+import { MAX_ICONS, MAX_ICON_BYTES, MAX_LIST_BYTES } from "../views/rules.js";
 import { INDEX_CAP, asIndex, loadPlaneFrom } from "./restore.js";
 
 /** The `dist/c/` subdirectories a closure file can live in. */
-export type ClosureKind = "f" | "p" | "s" | "q";
+export type ClosureKind = "f" | "p" | "s" | "q" | "v";
 
 /** A file of a root's closure. Its path is a template over (kind, digest), never taken from data. */
 export interface ClosureFile {
   kind: ClosureKind;
   digest: string;
-  /** Of the inflated bytes for a `.gz` file. */
+  /** Of the inflated bytes for a `.gz` file. `0` is "not known" and is allowed for an icon only. */
   size: number;
+  /** Kind `v` only: set for an icon (`c/v/sha256/<d>.<ext>`), absent for the view list (`.json.gz`). */
+  ext?: "png" | "webp";
 }
+
+type Shape = Pick<ClosureFile, "kind" | "ext">;
 
 export interface RetentionCounts {
   files: number;
@@ -37,23 +42,54 @@ export interface RetentionCounts {
 /** The reserve's stage slot after `budget_end` (§6.10: cache 5, stage 10, Astro 15, margin 5). */
 export const STAGE_SLOT_MS = 10 * 60_000;
 
-const KINDS: readonly ClosureKind[] = ["f", "p", "s", "q"];
+const KINDS: readonly ClosureKind[] = ["f", "p", "s", "q", "v"];
 const HEX64 = /^[0-9a-f]{64}$/;
+const ICON_PATH = /^c\/v\/sha256\/([0-9a-f]{64})\.(png|webp)$/;
 /** The decoded cap of a flat, stats or search body (§5.1); the plane files keep their own. */
 const GZ_CAP = 128 * 1024 * 1024;
 
-const capOf = (kind: ClosureKind): number => (kind === "p" ? INDEX_CAP : kind === "s" ? SHARD_CAP : GZ_CAP);
-const isGz = (kind: ClosureKind): boolean => kind === "f" || kind === "q";
-const extOf = (kind: ClosureKind): string => (isGz(kind) ? ".json.gz" : ".json");
-const nameRe = (kind: ClosureKind): RegExp => (isGz(kind) ? /^([0-9a-f]{64})\.json\.gz$/ : /^([0-9a-f]{64})\.json$/);
-const keyOf = (f: ClosureFile): string => `${f.kind}/${f.digest}`;
+const capOf = (f: Shape): number =>
+  f.kind === "p" ? INDEX_CAP : f.kind === "s" ? SHARD_CAP : f.kind === "v" ? (f.ext === undefined ? MAX_LIST_BYTES : MAX_ICON_BYTES) : GZ_CAP;
+const isGz = (f: Shape): boolean => f.kind === "f" || f.kind === "q" || (f.kind === "v" && f.ext === undefined);
+const extOf = (f: Shape): string => (f.ext !== undefined ? `.${f.ext}` : isGz(f) ? ".json.gz" : ".json");
+const keyOf = (f: Shape & { digest: string }): string => `${f.kind}/${f.digest}${f.ext ?? ""}`;
 const short = (f: ClosureFile): string => `${f.kind}/${f.digest.slice(0, 12)}`;
 
+/** The file a name in `c/<kind>/sha256/` stands for, or `null` for any other name. */
+function parseName(kind: ClosureKind, name: string): Pick<ClosureFile, "kind" | "digest" | "ext"> | null {
+  const m = (kind === "v" ? /^([0-9a-f]{64})\.(json\.gz|png|webp)$/ : isGz({ kind }) ? /^([0-9a-f]{64})\.(json\.gz)$/ : /^([0-9a-f]{64})\.(json)$/).exec(name);
+  if (m === null) return null;
+  const ext = m[2] === "png" || m[2] === "webp" ? m[2] : undefined;
+  return ext === undefined ? { kind, digest: m[1] as string } : { kind, digest: m[1] as string, ext };
+}
+
 /** The one place a closure file's relative path is built: kind and digest are checked, so nothing from data reaches a path. */
-const relOf = (f: Pick<ClosureFile, "kind" | "digest">): string => `c/${f.kind}/sha256/${f.digest}${extOf(f.kind)}`;
+const relOf = (f: Pick<ClosureFile, "kind" | "digest" | "ext">): string => `c/${f.kind}/sha256/${f.digest}${extOf(f)}`;
 
 const wellFormed = (f: ClosureFile): boolean =>
-  KINDS.includes(f.kind) && HEX64.test(f.digest) && Number.isSafeInteger(f.size) && f.size > 0 && f.size <= capOf(f.kind);
+  KINDS.includes(f.kind) &&
+  HEX64.test(f.digest) &&
+  Number.isSafeInteger(f.size) &&
+  f.size >= (f.ext === undefined ? 1 : 0) &&
+  f.size <= capOf(f) &&
+  (f.ext === undefined || f.kind === "v");
+
+/** The icon files a published view list names; only a path of the exact shape is followed (design § 6.2), at most `MAX_ICONS`. */
+export function iconFiles(inflated: Buffer): ClosureFile[] {
+  let icons: unknown;
+  try {
+    icons = (JSON.parse(inflated.toString("utf8")) as { icons?: unknown } | null)?.icons;
+  } catch {
+    return [];
+  }
+  if (icons === null || typeof icons !== "object" || Array.isArray(icons)) return [];
+  const out: ClosureFile[] = [];
+  for (const v of Object.values(icons).slice(0, MAX_ICONS)) {
+    const m = ICON_PATH.exec(typeof (v as { path?: unknown } | null)?.path === "string" ? (v as { path: string }).path : "");
+    if (m !== null) out.push({ kind: "v", digest: m[1] as string, size: 0, ext: m[2] as "png" | "webp" });
+  }
+  return out;
+}
 
 /** A real directory: `lstat`, so a link to one is not. */
 function realDir(p: string): boolean {
@@ -76,7 +112,9 @@ function inflate(raw: Buffer, max: number): Buffer | null {
 /** The files a root names directly: the flat and stats blobs, the search file and the enrich plane index. */
 export function rootFiles(root: Root): ClosureFile[] {
   const of = (kind: ClosureKind, ref: BlobRef | null): ClosureFile[] => (ref === null ? [] : [{ kind, digest: ref.sha256, size: ref.size }]);
-  return [...of("f", root.flat), ...of("f", root.stats), ...of("q", root.search), ...of("p", root.planes.enrich)];
+  // Read defensively: a root from before views has no slot.
+  const views = root.views ?? null;
+  return [...of("f", root.flat), ...of("f", root.stats), ...of("q", root.search), ...of("p", root.planes.enrich), ...of("v", views)];
 }
 
 const shardFiles = (index: { buckets: ReadonlyMap<string, BlobRef> }): ClosureFile[] =>
@@ -86,15 +124,15 @@ type Obtained = { bytes: Buffer } | { why: string };
 
 /** The file's bytes as they are published: from the store by digest (re-hashed), else from the site. */
 async function obtain(site: string, store: BlobStore, f: ClosureFile): Promise<Obtained> {
-  const held = store.get(f.digest, capOf(f.kind));
-  if (held !== null && held.length === f.size) return { bytes: isGz(f.kind) ? gzipDeterministic(held) : held };
+  const held = store.get(f.digest, capOf(f));
+  if (held !== null && (f.size === 0 || held.length === f.size)) return { bytes: isGz(f) ? gzipDeterministic(held) : held };
 
-  const got = await fetchByDigest(site, relOf(f), { sha256: f.digest, size: f.size }, capOf(f.kind), { gz: isGz(f.kind) });
+  const got = await fetchByDigest(site, relOf(f), f.size === 0 ? { sha256: f.digest } : { sha256: f.digest, size: f.size }, capOf(f), { gz: isGz(f) });
   if (got.kind === "missing") return { why: "not published" };
   if (got.kind !== "ok") return { why: got.reason };
   // A `.gz` is written as the deterministic gzip of the verified content, never as wire bytes: a
   // non-canonical stream (padding, extra members, header fields) would break "`f` and `q` byte-identical" (§5.8).
-  return { bytes: isGz(f.kind) ? gzipDeterministic(got.bytes) : got.bytes };
+  return { bytes: isGz(f) ? gzipDeterministic(got.bytes) : got.bytes };
 }
 
 /**
@@ -147,10 +185,13 @@ export async function stagePreviousClosure(
     };
 
     let index: Buffer | null = null;
+    let icons: ClosureFile[] = [];
     for (const f of rootFiles(root)) {
       const bytes = await stage(f);
       if (f.kind === "p") index = bytes;
+      if (f.kind === "v" && bytes !== null) icons = iconFiles(inflate(bytes, MAX_LIST_BYTES) ?? Buffer.alloc(0));
     }
+    for (const f of icons) await stage(f);
     const plane = index === null ? null : asIndex(index);
     if (index !== null && plane === null) console.warn("warn: the previous enrich plane index is not valid — its shards are not staged");
     for (const f of plane === null ? [] : shardFiles(plane)) await stage(f);
@@ -178,14 +219,14 @@ export function copyRetained(dist: string, staged: string, newClosure: ReadonlyA
     const dir = path.join(kindDir, "sha256");
     if (!realDir(kindDir) || !realDir(dir)) continue;
     for (const name of fs.readdirSync(dir).sort()) {
-      const digest = nameRe(kind).exec(name)?.[1];
-      if (digest === undefined || have.has(keyOf({ kind, digest, size: 1 }))) continue;
+      const parsed = parseName(kind, name);
+      if (parsed === null || have.has(keyOf(parsed))) continue;
 
-      const file: ClosureFile = { kind, digest, size: 1 };
-      const read = readRegular(path.join(dir, name), capOf(kind));
+      const file: ClosureFile = { ...parsed, size: 1 };
+      const read = readRegular(path.join(dir, name), capOf(file));
       const bytes = "bytes" in read ? read.bytes : null;
-      const inflated = bytes === null ? null : isGz(kind) ? inflate(bytes, GZ_CAP) : bytes;
-      if (bytes === null || inflated === null || sha256Hex(inflated) !== digest) {
+      const inflated = bytes === null ? null : isGz(file) ? inflate(bytes, capOf(file)) : bytes;
+      if (bytes === null || inflated === null || sha256Hex(inflated) !== file.digest) {
         console.warn(`warn: the staged ${short(file)} is not a regular file that verifies (${"why" in read ? read.why : "digest mismatch"}) — not retained`);
         counts.skipped += 1;
         continue;
@@ -194,7 +235,7 @@ export function copyRetained(dist: string, staged: string, newClosure: ReadonlyA
       if (path.relative(path.join(dist, "c"), dest).startsWith("..") || fs.existsSync(dest)) continue;
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       // The same canonical form as the new closure, whatever the staged stream looked like.
-      fs.writeFileSync(dest, isGz(kind) ? gzipDeterministic(inflated) : bytes, { flag: "wx" });
+      fs.writeFileSync(dest, isGz(file) ? gzipDeterministic(inflated) : bytes, { flag: "wx" });
       counts.files += 1;
     }
   }
@@ -205,13 +246,13 @@ export function copyRetained(dist: string, staged: string, newClosure: ReadonlyA
 function addToStore(store: BlobStore, dist: string, files: ReadonlyArray<ClosureFile>): void {
   for (const f of files) {
     if (!wellFormed(f)) continue;
-    const read = readRegular(path.join(dist, relOf(f)), capOf(f.kind));
-    const inflated = "bytes" in read ? (isGz(f.kind) ? inflate(read.bytes, f.size) : read.bytes) : null;
-    if (inflated === null || inflated.length !== f.size || sha256Hex(inflated) !== f.digest) {
+    const read = readRegular(path.join(dist, relOf(f)), capOf(f));
+    const inflated = "bytes" in read ? (isGz(f) ? inflate(read.bytes, capOf(f)) : read.bytes) : null;
+    if (inflated === null || (f.size !== 0 && inflated.length !== f.size) || sha256Hex(inflated) !== f.digest) {
       console.warn(`warn: ${short(f)} of the new closure could not be read back — not cached`);
       continue;
     }
-    store.put(inflated, capOf(f.kind));
+    store.put(inflated, capOf(f));
   }
 }
 
@@ -222,8 +263,8 @@ function stagedDigests(staged: string): string[] {
     const dir = path.join(staged, "c", kind, "sha256");
     if (!realDir(staged) || !realDir(path.join(staged, "c")) || !realDir(path.join(staged, "c", kind)) || !realDir(dir)) continue;
     for (const name of fs.readdirSync(dir)) {
-      const digest = nameRe(kind).exec(name)?.[1];
-      if (digest !== undefined) out.push(digest);
+      const parsed = parseName(kind, name);
+      if (parsed !== null) out.push(parsed.digest);
     }
   }
   return out;
@@ -261,14 +302,23 @@ export function retainPrevious(root: string, dist: string, published: Root): Ret
   }
 }
 
+/** The icons the new root's view list names, read back from `dist` (the list is verified against the root's digest). */
+function publishedIcons(dist: string, published: Root): ClosureFile[] {
+  const ref = published.views ?? null;
+  if (ref === null || !HEX64.test(ref.sha256)) return [];
+  const read = readRegular(path.join(dist, relOf({ kind: "v", digest: ref.sha256 })), MAX_LIST_BYTES);
+  const inflated = "bytes" in read ? inflate(read.bytes, MAX_LIST_BYTES) : null;
+  return inflated === null || sha256Hex(inflated) !== ref.sha256 ? [] : iconFiles(inflated);
+}
+
 function retain(root: string, dist: string, published: Root): RetentionCounts {
   const state = path.join(root, STATE_DIR);
   const planeRef = published.planes.enrich;
   const read = (kind: "p" | "s", sha256: string): Buffer | null =>
-    HEX64.test(sha256) ? readHashed(path.join(dist, "c", kind, "sha256", `${sha256}.json`), sha256, capOf(kind)) : null;
+    HEX64.test(sha256) ? readHashed(path.join(dist, "c", kind, "sha256", `${sha256}.json`), sha256, capOf({ kind })) : null;
   const indexBytes = planeRef === null ? null : read("p", planeRef.sha256);
   const index = indexBytes === null ? null : asIndex(indexBytes);
-  const newClosure = [...rootFiles(published), ...(index === null ? [] : shardFiles(index))];
+  const newClosure = [...rootFiles(published), ...(index === null ? [] : shardFiles(index)), ...publishedIcons(dist, published)];
 
   const staged = path.join(state, "out", "retained");
   const counts = copyRetained(dist, staged, newClosure);

@@ -17,7 +17,7 @@ import { grimSpawns, spawned } from "./spawn_spy.js";
 
 vi.mock("node:child_process", async (real) => (await import("./spawn_spy.js")).tapChildProcess(await real()));
 vi.mock("../../src/renderer/index.js", () => ({
-  devSite: vi.fn(async () => ({ url: "http://localhost:0", stop: async () => {} })),
+  devSite: vi.fn(async () => ({ url: "http://localhost:0", viewsWarnings: [], stop: async () => {} })),
 }));
 
 let dir: string;
@@ -98,7 +98,7 @@ describe("dev hand-off (IX-R35, V-29)", () => {
     addPackage("hello");
     const h = handOff(dir, new BlobStore(path.join(dir, STATE_DIR)), {
       now: new Date(),
-      published: { flat: null, generated_at: "x", generation: Math.floor(Date.now() / 1000) + 5000, planes: { catalog: null, enrich: null }, schema: 1, search: null, stats: null },
+      published: { flat: null, generated_at: "x", generation: Math.floor(Date.now() / 1000) + 5000, planes: { catalog: null, enrich: null }, schema: 1, search: null, stats: null, views: null },
       restored: null,
     });
     const fetchSpy = vi.fn(() => Promise.reject(new Error("network denied")));

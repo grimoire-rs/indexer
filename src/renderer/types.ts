@@ -7,6 +7,7 @@
 // and `astro:*` virtual modules), so nothing tsc compiles may import from
 // it — otherwise tsc emits stray `.js` files beside the `.ts` sources Vite
 // is meant to read.
+import type { ViewRules, ViewsDigest } from "../views/types.js";
 import type { IndexRecord } from "../data/index.js";
 import type { ResolvedSiteConfig } from "../config.js";
 import type { LocalMarketplace, SiteMode } from "../marketplace/read.js";
@@ -145,7 +146,15 @@ export interface GrimoireData {
    * immutable URL it fetches. `css` is the file name under `_astro/` of the
    * theme's `theme.css` + `customCss`, `null` when there is neither.
    */
-  digests: { search: string | null; stats: string | null; css: string | null };
+  digests: {
+    search: string | null;
+    stats: string | null;
+    css: string | null;
+    /** The published view list; `null` or absent when the build published none. */
+    views?: ViewsDigest | null;
+  };
+  /** The default view's effective rules, so the page can pick its first window by them; `null` without a default. */
+  defaultView?: ViewRules | null;
   /** Whether the page inlines every card instead of the first screenful. */
   inlineCatalog: boolean;
 }
@@ -162,4 +171,8 @@ export type SiteFacts = SiteDigests & {
   /** Bytes under the staged `.astro/` just before it is removed. */
   astroDirBytes: number;
   pages: PageCapReport;
+  /** The published view list's ref; `null` when the index has no `views.toml`. */
+  views: BlobRef | null;
+  /** Row-dependent view warnings, for the caller to print. */
+  viewsWarnings: string[];
 };

@@ -42,7 +42,7 @@ export interface FetchOptions {
  * then verified by size and sha256 against `ref`, which the caller took from a root or an index
  * it already trusts. `path` is built from a validated digest, never from data. Never throws.
  */
-export async function fetchByDigest(site: string, path: string, ref: BlobRef, cap: number, opts: FetchOptions = {}): Promise<Fetched> {
+export async function fetchByDigest(site: string, path: string, ref: Pick<BlobRef, "sha256"> & { size?: number }, cap: number, opts: FetchOptions = {}): Promise<Fetched> {
   const url = `${site}/${path}${opts.bust === false ? "" : `?${nonce()}`}`;
   // `latin1` is the lossless decode, so the exact bytes come back out of the string.
   const res = await request(url, { "Accept-Encoding": "gzip" }, { maxBytes: cap, encoding: "latin1" });
@@ -52,12 +52,12 @@ export async function fetchByDigest(site: string, path: string, ref: BlobRef, ca
   let bytes = Buffer.from(res.body, "latin1");
   if (opts.gz === true && bytes[0] === 0x1f && bytes[1] === 0x8b) {
     try {
-      bytes = gunzipSync(bytes, { maxOutputLength: ref.size });
+      bytes = gunzipSync(bytes, { maxOutputLength: ref.size ?? cap });
     } catch (err) {
       return { kind: "invalid", fault: "inflate", reason: `did not inflate to ${ref.size} bytes`, cause: (err as Error).message };
     }
   }
-  if (bytes.length !== ref.size) return { kind: "invalid", fault: "mismatch", reason: `${bytes.length} bytes, expected ${ref.size}` };
+  if (ref.size !== undefined && bytes.length !== ref.size) return { kind: "invalid", fault: "mismatch", reason: `${bytes.length} bytes, expected ${ref.size}` };
   if (sha256Hex(bytes) !== ref.sha256) return { kind: "invalid", fault: "mismatch", reason: "digest mismatch" };
   return { kind: "ok", bytes };
 }

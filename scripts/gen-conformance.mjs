@@ -142,6 +142,21 @@ function enrichEntry(ref, rec, failing) {
   };
 }
 
+/** Compiles the seed's `views.toml` over the seed records and writes the list and its icon under `out/c/v/`; returns the root's ref. */
+function publishSeedViews({ loadViews, publishSiteViews }, seed, out) {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "gen-conformance-views-"));
+  try {
+    put(repo, "views.toml", seed.VIEWS_TOML);
+    put(repo, "views/icons/acme.png", Buffer.from(seed.VIEW_ICON_PNG, "base64"));
+    const { file } = loadViews(repo, { registryAlias: null });
+    const { ref, warnings } = publishSiteViews(out, file, seed.records);
+    for (const w of warnings) console.error(`warn: ${w}`);
+    return ref;
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+}
+
 async function generate(mods, seed, out) {
   const { boundRecord, serializeAll, dedupeByRef, emitPublished, emitPlane, bucketOf, nextGeneration, parseSync, serializeDeterministic, statsDocument } = mods;
   const now = new Date(seed.NOW);
@@ -173,6 +188,7 @@ async function generate(mods, seed, out) {
   for (const file of plane.files) put(out, file.path, file.bytes);
   put(out, "all.json", allJson);
   put(out, "stats.json", statsJson);
+  const views = publishSeedViews(mods, seed, out);
   emitPublished(out, {
     allJson,
     statsJson,
@@ -181,6 +197,7 @@ async function generate(mods, seed, out) {
     generatedAt: seed.NOW,
     // legacy: false keeps the tree to the C-011 file set; the unit tests pin the `.gz` siblings.
     sync: parseSync({ layout: "anchored", legacy: false }),
+    views,
   });
 
   const manifest = serializeDeterministic({
@@ -235,8 +252,8 @@ async function main(argv) {
   const load = (rel) => import(pathToFileURL(path.join(path.resolve(values.dist), rel)).href);
   let mods;
   try {
-    const [records, dedupe, root, plane, config, serialize, data, stats] = await Promise.all(
-      ["emit/records", "emit/dedupe", "emit/root", "state/plane", "config", "emit/serialize", "data/index", "ratings/seed"].map((m) => load(`${m}.js`)),
+    const [records, dedupe, root, plane, config, serialize, data, stats, viewsFile, siteViews] = await Promise.all(
+      ["emit/records", "emit/dedupe", "emit/root", "state/plane", "config", "emit/serialize", "data/index", "ratings/seed", "views/file", "renderer/site-views"].map((m) => load(`${m}.js`)),
     );
     mods = {
       boundRecord: records.boundRecord,
@@ -249,6 +266,8 @@ async function main(argv) {
       serializeDeterministic: serialize.serializeDeterministic,
       serializeAll: data.serializeAll,
       statsDocument: stats.statsDocument,
+      loadViews: viewsFile.loadViews,
+      publishSiteViews: siteViews.publishSiteViews,
     };
   } catch (err) {
     console.error(`cannot load the built indexer from ${values.dist}: run \`npm run build\` first (${err.message})`);
