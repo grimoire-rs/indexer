@@ -12,6 +12,12 @@
  * the page shows while the rows are on the way — the rendered cards, a busy
  * flag and "Loading N packages…", never a sort or filter over a partial set.
  */
+import { createHash } from "node:crypto";
+import { Blob as NodeBlob } from "node:buffer";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { gzipSync } from "node:zlib";
+
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +27,13 @@ import type { CardPackage } from "../../src/renderer/astro/lib/catalog.js";
 import { DigestLadderError, loadDigest } from "../../src/renderer/astro/lib/digestfetch.js";
 import { keywordFrequency } from "../../src/renderer/astro/lib/keywordRail.js";
 import { SEARCH_CAP, decodeSearchFile, type SearchRow } from "../../src/renderer/astro/lib/searchfile.js";
+import { compileFilter } from "../../src/views/glob.js";
+
+// The real compiler, counted: a switch compiles each list once, not once per row.
+vi.mock("../../src/views/glob.js", async (original) => {
+  const real = await original<typeof import("../../src/views/glob.js")>();
+  return { ...real, compileFilter: vi.fn(real.compileFilter) };
+});
 
 // Only the loader is replaced; the error class stays real.
 vi.mock("../../src/renderer/astro/lib/digestfetch.js", async (original) => ({
@@ -966,4 +979,95 @@ describe("the stats join", () => {
       rating: { up: 1 },
     });
   });
+});
+
+// C-114: a view switch over a full-size catalog stays responsive. The 100 ms target of
+// the design (§ 8) is recorded, not gated: CI noise must not fail a build, a stall must.
+describe("a view switch at 20,000 rows", () => {
+  const ROWS_20K = 20_000;
+  // Generous on purpose. The fraud switch is bounded at 5 s (0.4 s measured on a host at load average 70, 2.7 s on its worst run). The near-miss pattern is the
+  // matcher's worst case (12 stars over 150 characters, no backtracking): bounded at 15 s
+  // here, which still fails any exponential blow-up by orders of magnitude, but the
+  // 100 ms target is a recorded number (see the log line), not a gate.
+  const BOUND_MS = 5_000;
+  const NEAR_MISS_BOUND_MS = 15_000;
+  const SLOW = 120_000;
+  // No default: the island reads such a list's digest off the page, and opens on All.
+  const golden = Buffer.from(
+    JSON.stringify({ ...JSON.parse(readFileSync(resolve("test/views/fixtures/layered.list.json"), "utf8")), default: null }),
+  );
+  const listDigest = createHash("sha256").update(golden).digest("hex");
+  const FRAUD_TAB = JSON.stringify(["p:fraud"]);
+
+  const synthetic = (ref: (i: number) => string): SearchRow[] =>
+    Array.from({ length: ROWS_20K }, (_, i) => ({ ref: ref(i), kind: "skill", name: `pkg-${i}`, namespace: "acme", keywords: [] }));
+
+  /** Mounts over `rows` with the view list served, the search file loaded and the `fraud` tab bookmarked. */
+  async function mountLoaded(rows: SearchRow[]): Promise<HTMLElement> {
+    vi.stubGlobal("Blob", NodeBlob);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === `/c/v/sha256/${listDigest}.json.gz` ? new Response(new Uint8Array(gzipSync(golden))) : new Response("", { status: 404 }),
+      ),
+    );
+    vi.mocked(loadDigest).mockResolvedValue(rows);
+    localStorage.setItem("grim.views.v1:/:tabs", FRAUD_TAB);
+    const el = document.createElement("div");
+    el.id = "grim-digests";
+    el.dataset.grimViews = listDigest;
+    el.dataset.grimViewsSize = String(golden.length);
+    document.body.append(el);
+    // `?kind=skill` asks the window for more than it holds, so the rows load at mount.
+    const host = mount("/?kind=skill");
+    await vi.waitFor(() => expect(count(host)).toBe(`${ROWS_20K} packages`), { timeout: 20_000 });
+    await vi.waitFor(() => expect([...host.querySelectorAll('.vt-tab')].some((t) => t.textContent?.includes("Fraud"))), { timeout: 5_000 });
+    return host;
+  }
+
+  /** Runs `switchTo` and reports how long the island took to show the new count. */
+  async function timed(host: HTMLElement, label: string, switchTo: () => void): Promise<number> {
+    vi.mocked(compileFilter).mockClear();
+    const before = count(host);
+    const start = performance.now();
+    await act(async () => switchTo());
+    const ms = performance.now() - start;
+    expect(count(host)).not.toBe(before);
+    console.info(`view switch (${label}): ${ms.toFixed(1)} ms over ${ROWS_20K} rows (target 100 ms)`);
+    return ms;
+  }
+
+  const refs = (i: number) =>
+    i % 4 === 0 ? `ghcr.io/acme/payments/cards/fraud/pkg-${i}` : i % 4 === 1 ? `ghcr.io/acme/payments/ledger-${i}` : `ghcr.io/acme/other/pkg-${i}`;
+
+  it("to the fraud view compiles once and stays under the bound", async () => {
+    const host = await mountLoaded(synthetic(refs));
+    // Found before the clock starts: a loaded host can still re-render the strip once.
+    const fraud = await vi.waitFor(() => {
+      const tab = [...host.querySelectorAll<HTMLElement>('.vt-tab')].find((t) => t.textContent?.includes("Fraud"));
+      if (!tab?.isConnected) throw new Error("no Fraud tab yet");
+      return tab;
+    });
+    const ms = await timed(host, "fraud", () => fraud.click());
+    expect(ms).toBeLessThan(BOUND_MS);
+    expect(compileFilter).toHaveBeenCalledTimes(1);
+    // Half the rows sit under `acme/payments`: the count reads the view's share of the whole index.
+    expect(count(host)).toBe("10000 of 20000 packages");
+    // A render the selection did not cause compiles nothing.
+    await act(async () => TRIGGERS["sort direction"]!(host));
+    expect(compileFilter).toHaveBeenCalledTimes(1);
+  }, SLOW);
+
+  it("to an adversarial ad-hoc include over near-miss rows stays under the bound", async () => {
+    const miss = "a".repeat(150);
+    const host = await mountLoaded(synthetic((i) => `host${i}.test/acme/${miss}`));
+    const pattern = "acme/*a*a*a*a*a*a*a*a*a*a*a*a*b";
+    const ms = await timed(host, "near-miss-backtrack", () => {
+      history.pushState({}, "", `/?kind=skill&include=${encodeURIComponent(pattern)}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(ms).toBeLessThan(NEAR_MISS_BOUND_MS);
+    expect(compileFilter).toHaveBeenCalledTimes(1);
+    expect(host.querySelector(".empty")?.textContent).toContain("No packages match.");
+  }, SLOW);
 });

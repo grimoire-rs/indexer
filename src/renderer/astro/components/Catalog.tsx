@@ -1,3 +1,6 @@
+import type { PublishedViewList, ViewFilter, ViewRules, ViewsDigest } from "../../../views/types.js";
+import { compileFilter, matches, splitRef } from "../../../views/glob.js";
+import { MAX_NAME } from "../../../views/rules.js";
 import {
   useCallback,
   useEffect,
@@ -19,6 +22,11 @@ import {
   X,
 } from "lucide-preact";
 import { PackageCard } from "./PackageCard.js";
+import ViewTabs, { ALL_KEY, type ComboItem, type TabItem } from "./ViewTabs.js";
+// TYPE-ONLY: the picker and the editor fuzzy-search with `lib/search.js`, so they load
+// with `await import()` the first time they are shown, like the matcher below.
+import type { ViewDraft, ViewEditorProps } from "./ViewEditor.js";
+import { type TabForms, walkMenu } from "./viewforms.js";
 import { PackageRow } from "./PackageRow.js";
 import { keywordFrequency, selectRailKeywords } from "../lib/keywordRail.js";
 import {
@@ -30,6 +38,28 @@ import {
   type CardPackage,
 } from "../lib/catalog.js";
 import { withBase } from "../lib/base.js";
+import {
+  aiPrompt,
+  indexEntry,
+  registryCommand,
+  shareLink,
+  viewSlug,
+  vscodeLink,
+} from "../lib/viewexport.js";
+import {
+  MAX_SAVED,
+  STORAGE_FAILED,
+  loadViewList,
+  newSavedId,
+  onViewStorage,
+  parseViewUrl,
+  selectionRules,
+  viewStore,
+  writeViewUrl,
+  zeroHitHint,
+  type SavedView,
+  type ViewSelection,
+} from "../lib/views.js";
 import type { CatalogPackage } from "../../types.js";
 // TYPE-ONLY, and it has to stay that way: `../lib/search.js` (the matcher,
 // and the `/all.json` fetch behind it) is loaded with `await import()` below
@@ -195,20 +225,7 @@ function moveMenuFocus(event: KeyboardEvent) {
     event.stopPropagation();
     return;
   }
-  const items = [
-    ...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[role=menuitemradio]"),
-  ];
-  const at = items.indexOf(document.activeElement as HTMLElement);
-  const last = items.length - 1;
-  const next =
-    event.key === "ArrowDown" ? (at >= last ? 0 : at + 1)
-    : event.key === "ArrowUp" ? (at <= 0 ? last : at - 1)
-    : event.key === "Home" ? 0
-    : event.key === "End" ? last
-    : null;
-  if (next === null) return;
-  event.preventDefault();
-  items[next]?.focus();
+  walkMenu(event, [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[role=menuitemradio]")]);
 }
 
 /**
@@ -335,6 +352,69 @@ export interface CatalogFlags {
   deprecated: number;
 }
 
+// ---------------------------------------------------------------------------
+// Index views. Every identifier here carries the `indexView` prefix, apart from
+// the module-level helpers, which are plain functions of their arguments.
+
+const indexViewPicker = () => import("./ViewPicker.js");
+const indexViewEditor = () => import("./ViewEditor.js");
+
+/** The view list's digest: the island's prop, else what the page puts on `#grim-digests`. */
+function indexViewDigest(views: ViewsDigest | null | undefined): { sha256: string; size: number } | null {
+  if (views) return { sha256: views.sha256, size: views.size };
+  const at = document.getElementById("grim-digests")?.dataset;
+  const size = Number(at?.grimViewsSize);
+  return at?.grimViews && Number.isInteger(size) ? { sha256: at.grimViews, size } : null;
+}
+
+/** Copy through the page's toast, the way a card's copy button does. */
+function indexViewCopy(text: string, name: string): Promise<boolean> {
+  return navigator.clipboard.writeText(text).then(
+    () => {
+      document.dispatchEvent(new CustomEvent("grimoire:copied", { detail: { name, value: text } }));
+      return true;
+    },
+    () => false,
+  );
+}
+
+/**
+ * The index a command names. An index with no configured address hands out the
+ * one the visitor loaded the page from (the layout's `__grimDeriveIndex`); the
+ * same rule here keeps the view's command beside the page's own.
+ */
+function indexViewIndex(built: string): string {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="grim-index"]');
+  if (!meta || meta.content !== built || !/^https?:$/.test(location.protocol)) return built;
+  try {
+    return (location.origin + new URL(built).pathname).replace(/\/+$/, "");
+  } catch {
+    return built;
+  }
+}
+
+/**
+ * The alias and index the header's "add registry" bar names, read from its
+ * server-rendered Project command, so the page carries no second copy of them.
+ */
+function indexViewBarRegistry(): { alias: string; index: string } | null {
+  const pick = document.querySelector<HTMLElement>(
+    '[data-os-switch][data-os-noun="registry add command"] [data-os-pick][data-os-name="Project"]',
+  );
+  const m = /^grim config registry add (\S+) --index (\S+)$/.exec(pick?.dataset.osPick ?? "");
+  return m ? { alias: m[1]!, index: m[2]! } : null;
+}
+
+/** The scope the header's "add registry" bar currently shows, which a tab menu's VS Code link follows. */
+function indexViewBarScope(): "global" | "project" {
+  const checked = document.querySelector<HTMLElement>(
+    '[data-os-switch][data-os-noun="registry add command"] [data-os-pick][aria-checked="true"]',
+  );
+  return checked?.dataset.osName === "Project" ? "project" : "global";
+}
+
+const INDEX_VIEW_NONE: ViewSelection = { kind: "all" };
+
 // `vscodeExtension` arrives as a prop, not from lib/data: this island
 // hydrates in the browser, so importing the build-time payload here would
 // ship the whole catalog twice.
@@ -347,6 +427,10 @@ export default function Catalog({
   flags,
   searchDigest,
   statsDigest,
+  views,
+  defaultRules,
+  registry: registryProp = null,
+  repoUrl = null,
   searchUrl = "/all.json",
   href = PACKAGE_HREF,
 }: {
@@ -362,6 +446,14 @@ export default function Catalog({
   searchDigest?: string | null;
   /** SHA-256 of the published stats blob; `null` when the build published none. */
   statsDigest?: string | null;
+  /** The published view list `index.html` names; absent or `null` when there is none. */
+  views?: ViewsDigest | null;
+  /** The default view's rules, when every card is in `packages`: the first render filters by them before the list is in. */
+  defaultRules?: { include: string[]; exclude: string[] } | null;
+  /** The index's registry alias and address, for a view's copyable command; absent, read from the header bar. */
+  registry?: { alias: string; index: string } | null;
+  /** The index repository, named in the AI prompt for a new view. */
+  repoUrl?: string | null;
   /** Site-root URL of the record array the search matcher loads; the marketplace serves its own. */
   searchUrl?: string;
   /** Card and row link template, see `packageHref`. */
@@ -384,6 +476,11 @@ export default function Catalog({
   // Whether the URL's query has been applied. Gates the reveal below, so the
   // catalog is never unhidden while it still shows the unfiltered list.
   const [seeded, setSeeded] = useState(false);
+  const [registry, setRegistry] = useState(registryProp);
+  // Before the bar sync below rewrites the bar, so the read sees the server's own command.
+  useLayoutEffect(() => {
+    if (!registryProp) setRegistry(indexViewBarRegistry());
+  }, []);
   /**
    * How much room the page gives itself. Moves the space scale alone (see
    * `tokens.css`), so it is spelled on `<html>` rather than held in a class
@@ -440,6 +537,61 @@ export default function Catalog({
   const vocabulary = useRef<ReadonlySet<string> | null>(null);
   // Same for the harness names the loaded rows serve.
   const harnessVocabulary = useRef<ReadonlySet<string> | null>(null);
+
+  // Index views. The FIRST render must match the server's, so the selection starts as
+  // the server filtered by (the default view, else All) and nothing here reads the URL,
+  // storage or the DOM until the layout effect below.
+  const indexViewDefault = views?.default ?? null;
+  const [indexViewList, setIndexViewList] = useState<PublishedViewList | null>(null);
+  // `none`: the index publishes no views. `loading` until the list arrives or fails.
+  const [indexViewState, setIndexViewState] = useState<"none" | "loading" | "ready" | "failed">("none");
+  const [indexViewSaved, setIndexViewSaved] = useState<SavedView[]>([]);
+  const [indexViewTabs, setIndexViewTabs] = useState<string[]>([]);
+  const [indexViewLast, setIndexViewLast] = useState<string | null>(null);
+  const [indexViewPins, setIndexViewPins] = useState<Record<string, string>>({});
+  const indexViewHome: ViewSelection = indexViewDefault ? { kind: "published", id: indexViewDefault } : INDEX_VIEW_NONE;
+  const [indexViewSelection, setIndexViewSelection] = useState<ViewSelection>(indexViewHome);
+  const [indexViewDraft, setIndexViewDraftNow] = useState<ViewDraft | null>(null);
+  const indexViewDraftOpen = useRef(false);
+  // Opening or closing the editor moves every card. Where the browser has view transitions, that move is animated.
+  const setIndexViewDraft = (next: ViewDraft | null) => {
+    const flips = (next !== null) !== indexViewDraftOpen.current;
+    indexViewDraftOpen.current = next !== null;
+    if (!flips || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return setIndexViewDraftNow(next);
+    const run = () => {
+      const root = document.documentElement;
+      // The transition names apply only while this is set, so nothing is captured at any other time.
+      root.dataset.viewShift = "";
+      const shift = document.startViewTransition(() => {
+        setIndexViewDraftNow(next);
+        // Preact renders in a microtask; the browser takes the new picture once this resolves.
+        return new Promise<void>((done) => setTimeout(done));
+      });
+      void shift.finished.finally(() => delete root.dataset.viewShift);
+    };
+    if (next === null || IndexViewEditor) return run();
+    // The editor's code loads on first use; the transition waits for it, or the new picture would have no panel.
+    void indexViewEditor().then(
+      (m) => {
+        setIndexViewEditor(() => m.default);
+        if (indexViewDraftOpen.current) run();
+      },
+      () => setIndexViewDraftNow(next),
+    );
+  };
+  const [indexViewUrlNotice, setIndexViewUrlNotice] = useState<string | null>(null);
+  const [indexViewListNotice, setIndexViewListNotice] = useState<string | null>(null);
+  const [indexViewStorageFailed, setIndexViewStorageFailed] = useState(false);
+  // The picker and the editor, once their chunk is in.
+  const [IndexViewPicker, setIndexViewPicker] = useState<typeof import("./ViewPicker.js") | null>(null);
+  const [IndexViewEditor, setIndexViewEditor] = useState<(typeof import("./ViewEditor.js"))["default"] | null>(null);
+  // The `popstate` handler is registered once, so it reads these rather than state.
+  const indexViewListRef = useRef<PublishedViewList | null>(null);
+  const indexViewSavedRef = useRef<SavedView[]>([]);
+  const indexViewStateRef = useRef<"none" | "loading" | "ready" | "failed">("none");
+  // A choice by the reader beats the URL the list load would otherwise re-resolve.
+  const indexViewTouched = useRef(false);
+  const indexViewTriggerRef = useRef<HTMLButtonElement>(null);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const gridRef = useRef<HTMLElement>(null);
@@ -794,13 +946,202 @@ export default function Catalog({
     setShowDeprecated(readPref("deprecated") !== null);
     setView(v === "table" ? "table" : "cards");
     setDensity(readPref("density") === "compact" ? "compact" : "comfortable");
+    indexViewApplyUrl();
   };
+
+  // ---- Index views: state from the URL and storage, loading, and every action ----
+
+  const indexViewBase = () => withBase("/");
+  const indexViewCtx = () => ({
+    defaultId: indexViewDefault ?? indexViewListRef.current?.default ?? null,
+    saved: indexViewSavedRef.current,
+  });
+
+  /** Saved views, tabs and the last pick from storage; the saved list is returned and kept in the ref. */
+  const indexViewRead = (list: PublishedViewList | null): SavedView[] => {
+    const store = viewStore(indexViewBase());
+    const saved = store.readSaved(list);
+    indexViewSavedRef.current = saved;
+    setIndexViewSaved(saved);
+    setIndexViewTabs(store.readTabs(list, saved));
+    setIndexViewLast(store.readLast(list, saved));
+    setIndexViewPins(store.readPins(list, saved));
+    return saved;
+  };
+
+  /** Put the URL's selection into state; an unknown `view` leaves the URL here, not at the next write. */
+  const indexViewApplyUrl = () => {
+    const result = parseViewUrl(location.search, {
+      list: indexViewListRef.current,
+      saved: indexViewSavedRef.current,
+      pending: indexViewStateRef.current === "loading",
+      defaultId: indexViewDefault,
+    });
+    setIndexViewSelection(result.selection);
+    setIndexViewUrlNotice(result.notice);
+    if (result.dropView) {
+      const search = writeViewUrl(location.search, result.selection, indexViewCtx());
+      history.replaceState(history.state, "", `${location.pathname}${search}${location.hash}`);
+    }
+  };
+
+  /** Seeds the island's view state once hydration is done: storage, then the URL (via `applyView`). */
+  const indexViewInit = () => {
+    const state = indexViewDigest(views) ? "loading" : "none";
+    indexViewStateRef.current = state;
+    setIndexViewState(state);
+    indexViewRead(null);
+  };
+
+  // The list loads once, after the first paint's worth of work; a reader's own choice
+  // while it loads is kept, anything else is re-resolved against the list.
+  useEffect(() => {
+    const digest = indexViewDigest(views);
+    if (!digest) return;
+    let live = true;
+    void loadViewList(digest).then(({ list, notice }) => {
+      if (!live) return;
+      const state = list ? "ready" : "failed";
+      indexViewListRef.current = list;
+      indexViewStateRef.current = state;
+      setIndexViewList(list);
+      setIndexViewState(state);
+      setIndexViewListNotice(notice);
+      indexViewRead(list);
+      if (!indexViewTouched.current) indexViewApplyUrl();
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Another tab saved, deleted or bookmarked.
+  useEffect(
+    () =>
+      onViewStorage(indexViewBase(), () => {
+        const saved = indexViewRead(indexViewListRef.current);
+        setIndexViewSelection((sel) => (sel.kind === "saved" && !saved.some((s) => s.id === sel.id) ? indexViewHome : sel));
+      }),
+    [],
+  );
+
+  const indexViewChoose = (selection: ViewSelection) => {
+    indexViewTouched.current = true;
+    setIndexViewSelection(selection);
+    setIndexViewUrlNotice(null);
+    setIndexViewDraft(null);
+  };
+  const indexViewOf = (key: string): ViewSelection =>
+    key === ALL_KEY ? INDEX_VIEW_NONE
+    : key === "adhoc" ? indexViewSelection
+    : key.startsWith("p:") ? { kind: "published", id: key.slice(2) }
+    : { kind: "saved", id: key.slice(2) };
+  /** A view with a tab of its own is just selected; any other becomes the combo's remembered pick. */
+  const indexViewPick = (key: string) => {
+    indexViewChoose(indexViewOf(key));
+    if (!indexViewTabKeys.includes(key) && viewStore(indexViewBase()).writeLast(key)) setIndexViewLast(key);
+  };
+  /** A pick made inside a bookmarked view's menu: the tab keeps it and reads `Root › Child`. */
+  const indexViewPickIn = (root: string, key: string) => {
+    indexViewChoose(indexViewOf(key));
+    const store = viewStore(indexViewBase());
+    if (store.setPin(root, key)) setIndexViewPins(store.readPins(indexViewList, indexViewSaved));
+  };
+  // Only the bookmarks the strip shows are reordered; an entry it hides (the default view's, an unknown one) keeps its place in storage.
+  const indexViewReorder = (roots: string[]) => {
+    const moving = new Set(roots);
+    let at = 0;
+    const next = indexViewTabs.map((k) => (moving.has(k) ? roots[at++]! : k));
+    const store = viewStore(indexViewBase());
+    if (!store.writeTabs(next)) return setIndexViewStorageFailed(true);
+    setIndexViewTabs(store.readTabs(indexViewList, indexViewSaved));
+  };
+  const indexViewToggleTab = (key: string) => {
+    const store = viewStore(indexViewBase());
+    if (!store.setTab(key, !indexViewTabs.includes(key))) return setIndexViewStorageFailed(true);
+    setIndexViewTabs(store.readTabs(indexViewList, indexViewSaved));
+  };
+
+  // A copy opens under "<name>-copy", cut so the suffix always fits.
+  const indexViewCopyName = (name: string) => `${name.slice(0, MAX_NAME - 5)}-copy`;
+  const indexViewNewFrom = (key: string) => {
+    if (key === ALL_KEY) {
+      setIndexViewDraft({ name: "", icon: null, include: [], exclude: [], base: null, savedId: null });
+    } else if (key === "adhoc") {
+      if (indexViewSelection.kind === "adhoc") indexViewImport(indexViewSelection);
+    } else if (key.startsWith("p:")) {
+      const v = indexViewList?.views.find((x) => x.id === key.slice(2));
+      if (!v) return;
+      setIndexViewDraft({
+        name: indexViewCopyName(v.id),
+        icon: v.icon,
+        include: [...v.effective.include],
+        exclude: [...v.effective.exclude],
+        base: v.id,
+        savedId: null,
+      });
+    } else {
+      const s = indexViewSaved.find((x) => x.id === key.slice(2));
+      if (!s) return;
+      setIndexViewDraft({
+        name: indexViewCopyName(s.name),
+        icon: s.icon,
+        include: [...s.include],
+        exclude: [...s.exclude],
+        base: s.base,
+        savedId: null,
+      });
+    }
+  };
+  const indexViewEdit = (id: string) => {
+    const s = indexViewSaved.find((x) => x.id === id);
+    if (!s) return;
+    indexViewTouched.current = true;
+    setIndexViewSelection({ kind: "saved", id });
+    setIndexViewDraft({ name: s.name, icon: s.icon, include: [...s.include], exclude: [...s.exclude], base: s.base, savedId: id });
+  };
+  const indexViewNewEmpty = () =>
+    setIndexViewDraft({ name: "", icon: null, include: [], exclude: [], base: null, savedId: null });
+  /** A link's view, opened in the editor so it can be named and saved. */
+  const indexViewImport = (sel: Extract<ViewSelection, { kind: "adhoc" }>) =>
+    setIndexViewDraft({
+      name: sel.name ?? "",
+      icon: sel.icon,
+      include: [...sel.include],
+      exclude: [...sel.exclude],
+      base: null,
+      savedId: null,
+    });
+
+  // Views filter package refs, so only a package catalog has the strip: the marketplace's plugin list does not.
+  const indexViewShowStrip = href === PACKAGE_HREF;
+  // The picker is always on the strip, so its chunk follows the first paint.
+  useEffect(() => {
+    if (!seeded || !indexViewShowStrip || IndexViewPicker) return;
+    void indexViewPicker().then((m) => setIndexViewPicker(m));
+  }, [seeded, indexViewShowStrip]);
+  // Fetch the editor's chunk once the page is idle, so the first Edit click does not wait for it.
+  useEffect(() => {
+    if (!IndexViewPicker) return;
+    const warm = () => void indexViewEditor().catch(() => {});
+    if (typeof requestIdleCallback !== "function") {
+      const t = setTimeout(warm, 2000);
+      return () => clearTimeout(t);
+    }
+    const id = requestIdleCallback(warm);
+    return () => cancelIdleCallback(id);
+  }, [IndexViewPicker !== null]);
+  useEffect(() => {
+    if (!indexViewDraft || IndexViewEditor) return;
+    void indexViewEditor().then((m) => setIndexViewEditor(() => m.default));
+  }, [indexViewDraft !== null]);
 
   // Apply the URL's view, now that hydration has matched the server's markup
   // and Preact owns the tree. A layout effect rather than a plain one: the
   // resulting render must land before the browser paints, or a `?q=` visitor
   // sees the whole catalog flash past on the way to their results.
   useLayoutEffect(() => {
+    indexViewInit();
     applyView();
     setSeeded(true);
   }, []);
@@ -809,7 +1150,10 @@ export default function Catalog({
   // links to `/?q=…`, so the reader can land here more than once without a
   // reload, and `popstate` is the only notice of it.
   useEffect(() => {
-    const onPop = () => applyView();
+    const onPop = () => {
+      applyView();
+      setIndexViewDraft(null);
+    };
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
   }, []);
@@ -851,14 +1195,23 @@ export default function Catalog({
     set("kind", kinds.length > 0 ? kinds.join(",") : null);
     set("kw", keywords.length > 0 ? keywords.join(",") : null);
     set("harness", harnesses.length > 0 ? harnesses.join(",") : null);
-    const search = params.toString();
+    // The view keys last, from the selection. Until the list has loaded the URL's own
+    // view keys stay as they are: an icon or a view id the list has not vouched for yet
+    // would otherwise be dropped from a link on arrival.
+    const search =
+      indexViewState === "loading"
+        ? params.toString()
+        : writeViewUrl(params.toString(), indexViewSelection, {
+            defaultId: indexViewDefault ?? indexViewList?.default ?? null,
+            saved: indexViewSaved,
+          }).replace(/^\?/, "");
     const next = `${location.pathname}${search ? `?${search}` : ""}${location.hash}`;
     if (next !== `${location.pathname}${location.search}${location.hash}`) {
       history.replaceState(history.state, "", next);
     }
     // `keywords` is compared by identity, which is what we want: the array is
     // replaced on every toggle and never mutated in place.
-  }, [seeded, query, kinds, keywords, harnesses]);
+  }, [seeded, query, kinds, keywords, harnesses, indexViewState, indexViewSelection, indexViewSaved, indexViewList]);
 
   // The preferences, into storage — so the next visit opens the way this one
   // ended. Each is stored only when it is not the default, so a reader who
@@ -1110,18 +1463,53 @@ export default function Catalog({
     }
   };
 
+  // A view the URL names waits for the list that defines it; until then the server's window
+  // is the one honest answer, however many rows have arrived.
+  const indexViewPending = indexViewState === "loading" && indexViewSelection.kind === "published";
   // The rendered window, until the search file brings in the whole catalog.
-  const base = rows ?? packages;
+  const base = (indexViewPending ? null : rows) ?? packages;
   const pool = useMemo(
     () => (stats ? base.map((p) => withStats(p, stats)) : base),
     [base, stats],
+  );
+  // The rules in force: the draft's while the editor is open (an empty draft is All), else the selection's.
+  const indexViewRules = useMemo(() => {
+    if (indexViewDraft) {
+      const { include, exclude } = indexViewDraft;
+      return include.length + exclude.length === 0 ? null : { include, exclude };
+    }
+    const rules = selectionRules(indexViewSelection, indexViewList, indexViewSaved);
+    if (rules || indexViewList !== null) return rules;
+    // The default view before the list is in, from the page's own props.
+    return indexViewSelection.kind === "published" && indexViewSelection.id === indexViewDefault ? (defaultRules ?? null) : null;
+  }, [indexViewDraft, indexViewSelection, indexViewList, indexViewSaved]);
+  // Compiled once per change of rules, then matched per row.
+  const indexViewFilter = useMemo<ViewFilter | null>(() => {
+    if (!indexViewRules) return null;
+    try {
+      return compileFilter(indexViewRules.include, indexViewRules.exclude);
+    } catch {
+      // A pattern the matcher refuses never reaches here from a list, a link or storage; a draft is validated as typed.
+      return null;
+    }
+  }, [indexViewRules]);
+  // The view first, then every other filter: a row whose ref does not split is in no view but All.
+  const viewed = useMemo(
+    () =>
+      indexViewFilter
+        ? pool.filter((p) => {
+            const parts = splitRef(p.ref);
+            return parts !== null && matches(indexViewFilter, parts.registry, parts.repository);
+          })
+        : pool,
+    [pool, indexViewFilter],
   );
   // The catalog as the kind chips and the search placeholder count it —
   // deprecated entries drop out of those totals too while they are hidden,
   // so no count ever promises more than the grid shows.
   const counted = useMemo(
-    () => (showDeprecated ? pool : pool.filter((p) => !p.deprecated)),
-    [pool, showDeprecated],
+    () => (showDeprecated ? viewed : viewed.filter((p) => !p.deprecated)),
+    [viewed, showDeprecated],
   );
 
   // Which kinds this catalog publishes, in chip order. No counts on the
@@ -1134,7 +1522,8 @@ export default function Catalog({
   // Read off `kindCounts` when the page sent them: `packages` is then one
   // screenful, and a kind it happens not to hold still has a chip.
   const kindNames = useMemo(() => {
-    const names = kindCounts
+    // The page's counts are the whole catalog's; with a view over the rows, the rows know better.
+    const names = kindCounts && !(indexViewFilter && rows)
       ? Object.keys(kindCounts).filter((k) => {
           const c = kindCounts[k]!;
           return c.total - (showDeprecated ? 0 : c.deprecated) > 0;
@@ -1143,7 +1532,7 @@ export default function Catalog({
     return [...new Set(names)].sort(
       (a, b) => kindOrder(a) - kindOrder(b) || a.localeCompare(b),
     );
-  }, [counted, kindCounts, showDeprecated]);
+  }, [counted, kindCounts, showDeprecated, indexViewFilter, rows]);
 
   // The harness names the loaded data serves, sorted. Never a fixed list; the
   // filter shows only when at least one package serves any.
@@ -1243,10 +1632,17 @@ export default function Catalog({
       }
     })();
   };
+  // What the server rendered, and so what the window can answer: the default view, else All.
+  const indexViewServerSelected =
+    indexViewDraft === null &&
+    (indexViewDefault !== null
+      ? indexViewSelection.kind === "published" && indexViewSelection.id === indexViewDefault
+      : indexViewSelection.kind === "all");
   // Asking for anything the window cannot answer: text, a chip, a sort, the
   // deprecated toggle. Read off state rather than wired into each handler, so
   // a view restored from the URL or storage is a request like any other.
   const asked =
+    !indexViewServerSelected ||
     query !== "" ||
     kinds.length > 0 ||
     keywords.length > 0 ||
@@ -1280,35 +1676,36 @@ export default function Catalog({
   // — could never hit its own cache. Both had to move together or neither
   // helped. Every dependency here is a primitive or a state array, so the
   // identity is stable exactly when the answer is.
+  // The facets and the query, without the view: also what the zero-hit hint counts in All.
+  const passes = (p: CardPackage): boolean => {
+    if (kinds.length > 0 && !kinds.includes(p.kind)) return false;
+    if (!keywords.every((kw) => p.keywords?.includes(kw))) return false;
+    if (harnesses.length > 0) {
+      const serves = validServes(p.serves);
+      if (!serves || !harnesses.some((h) => serves.includes(h))) return false;
+    }
+    if (!q) return true;
+    // The search index, once it is here: grim's relevance model —
+    // multi-term, order-independent, abbreviation-tolerant on names, and
+    // over fields `/all.json` carries that this island was never handed
+    // (title, tags, vendor, authors, licence).
+    if (scores) return scores.has(p.ref);
+    // Until then, and if the fetch never lands: the substring pass over
+    // the fields the card itself ships. Narrower on both axes, and the
+    // reason the search box is never dead while a chunk downloads.
+    return [
+      p.name,
+      p.description ?? "",
+      p.namespace,
+      p.kind,
+      p.ref,
+      p.summary ?? "",
+      (p.keywords ?? []).join(" "),
+    ].some((field) => field.toLowerCase().includes(q));
+  };
   const matching = useMemo(
-    () =>
-      pool.filter((p) => {
-        if (kinds.length > 0 && !kinds.includes(p.kind)) return false;
-        if (!keywords.every((kw) => p.keywords?.includes(kw))) return false;
-        if (harnesses.length > 0) {
-          const serves = validServes(p.serves);
-          if (!serves || !harnesses.some((h) => serves.includes(h))) return false;
-        }
-        if (!q) return true;
-        // The search index, once it is here: grim's relevance model —
-        // multi-term, order-independent, abbreviation-tolerant on names, and
-        // over fields `/all.json` carries that this island was never handed
-        // (title, tags, vendor, authors, licence).
-        if (scores) return scores.has(p.ref);
-        // Until then, and if the fetch never lands: the substring pass over
-        // the fields the card itself ships. Narrower on both axes, and the
-        // reason the search box is never dead while a chunk downloads.
-        return [
-          p.name,
-          p.description ?? "",
-          p.namespace,
-          p.kind,
-          p.ref,
-          p.summary ?? "",
-          (p.keywords ?? []).join(" "),
-        ].some((field) => field.toLowerCase().includes(q));
-      }),
-    [pool, kinds, keywords, harnesses, q, scores],
+    () => viewed.filter(passes),
+    [viewed, kinds, keywords, harnesses, q, scores],
   );
   const showWeak = weakFor === q;
   const [filtered, filteredWeak] = useMemo(() => {
@@ -1355,11 +1752,289 @@ export default function Catalog({
   const partial = scale && rows === null && !degraded;
   const awaiting = partial && searchable && (load === "loading" || asked);
   const shown = awaiting ? packages : filtered;
+
+  // Base.astro holds the strip, the list and the count back when the URL names a view the server
+  // did not render. Dropped once the list has resolved the name and no row load is pending: the
+  // rows are in, or the load failed (which leaves `awaiting` too).
+  useLayoutEffect(() => {
+    if (!seeded || indexViewState === "loading" || awaiting) return;
+    delete document.documentElement.dataset.viewWrong;
+  }, [seeded, indexViewState, awaiting]);
   const weaker = awaiting ? 0 : filteredWeak;
   // What the count calls the catalog: all of it, though only a window is built.
   const size = partial
     ? (total ?? packages.length) - (showDeprecated ? 0 : (flags?.deprecated ?? 0))
     : counted.length;
+
+  // ---- Index views: what the strip, the notices and the editor show ----
+
+  const indexViewNamed = (key: string) => {
+    const id = key.slice(2);
+    if (key.startsWith("p:")) {
+      const v = indexViewList?.views.find((x) => x.id === id);
+      if (v) return { name: v.name, icon: v.icon, description: v.description, saved: false };
+      // The default's own tab, drawn from the page's props until the list is in.
+      if (indexViewList === null && id === indexViewDefault && views?.defaultName) {
+        return { name: views.defaultName, icon: views.defaultIcon ?? null, description: null, saved: false };
+      }
+      return null;
+    }
+    const s = indexViewSaved.find((x) => x.id === id);
+    return s ? { name: s.name, icon: s.icon, description: null, saved: true } : null;
+  };
+  const indexViewKey: string | null =
+    indexViewSelection.kind === "published" ? `p:${indexViewSelection.id}`
+    : indexViewSelection.kind === "saved" ? `s:${indexViewSelection.id}`
+    : null;
+  const indexViewSelected =
+    indexViewDraft !== null ? null : indexViewSelection.kind === "all" ? ALL_KEY : indexViewKey;
+  const indexViewDefaultId = indexViewDefault ?? indexViewList?.default ?? null;
+  const indexViewIsDefault =
+    indexViewDraft === null && indexViewDefaultId !== null && indexViewSelection.kind === "published" && indexViewSelection.id === indexViewDefaultId;
+  /** Whether the published view `key` sits somewhere below `root`. */
+  const indexViewInside = (root: string, key: string): boolean => {
+    if (!root.startsWith("p:") || !key.startsWith("p:")) return false;
+    const byId = new Map(indexViewList?.views.map((v) => [v.id, v]));
+    for (let at = byId.get(key.slice(2))?.parent; at; at = byId.get(at)?.parent) if (`p:${at}` === root) return true;
+    return false;
+  };
+  // All first, the index's default view, then the bookmarks; a bookmarked view keeps its own last pick.
+  const indexViewDefaultRoot =
+    indexViewDefaultId !== null &&
+    (indexViewList ? indexViewList.views.some((v) => v.id === indexViewDefaultId) : !!views?.defaultName)
+      ? `p:${indexViewDefaultId}`
+      : null;
+  const indexViewRoots = [
+    ALL_KEY,
+    ...(indexViewDefaultRoot ? [indexViewDefaultRoot] : []),
+    ...indexViewTabs.filter((k) => k !== indexViewDefaultRoot),
+  ];
+  const indexViewTabItems = indexViewRoots.flatMap((root): TabItem[] => {
+    if (root === ALL_KEY) {
+      const selected = indexViewDraft === null && indexViewSelection.kind === "all";
+      return [{ key: ALL_KEY, root, title: "All", rootTitle: "All", icon: "layers", tip: "All packages", selected, hasMenu: false, movable: false }];
+    }
+    const own = indexViewNamed(root);
+    if (!own) return [];
+    const isDefault = root === indexViewDefaultRoot;
+    const pin = isDefault ? undefined : indexViewPins[root];
+    const inner = pin !== undefined && pin !== root && indexViewInside(root, pin) ? indexViewNamed(pin) : null;
+    const key = inner ? pin! : root;
+    const shown = inner ?? own;
+    return [
+      {
+        key,
+        root,
+        title: inner ? `${own.name} › ${inner.name}` : own.name,
+        rootTitle: own.name,
+        icon: shown.icon,
+        tip: shown.description,
+        selected: indexViewDraft === null && key === indexViewKey,
+        hasMenu: !isDefault,
+        movable: !isDefault,
+      },
+    ];
+  });
+  const indexViewTabKeys = indexViewTabItems.map((t) => t.key);
+  // The last view picked that has no tab, or the view in play when it has none: a draft, a link, a pick.
+  const indexViewCombo = ((): ComboItem | null => {
+    const sel = indexViewSelection;
+    if (indexViewDraft) {
+      return { key: null, title: `editing ${indexViewDraft.name || "new view"}`, icon: indexViewDraft.icon, tip: "The view in the editor", selected: true };
+    }
+    if (sel.kind === "adhoc") {
+      return { key: null, title: sel.name ?? "Untitled view", icon: sel.icon, tip: "A view from a shared link", selected: true };
+    }
+    if (indexViewKey !== null && !indexViewTabKeys.includes(indexViewKey)) {
+      const v = indexViewNamed(indexViewKey);
+      if (v) return { key: indexViewKey, title: v.name, icon: v.icon, tip: v.description ?? v.name, selected: true };
+    }
+    const last = indexViewLast !== null && !indexViewTabKeys.includes(indexViewLast) ? indexViewNamed(indexViewLast) : null;
+    return last ? { key: indexViewLast, title: last.name, icon: last.icon, tip: `Last view you picked: ${last.name}`, selected: false } : null;
+  })();
+  // All of the catalog the way `size` counts it, whatever the view: what a view's "N" is.
+  const indexViewAll = partial
+    ? kindCounts
+      ? Object.values(kindCounts).reduce((n, c) => n + c.total - (showDeprecated ? 0 : c.deprecated), 0)
+      : packages.length
+    : (showDeprecated ? base : base.filter((p) => !p.deprecated)).length;
+  // A view narrows the list, so the count says "of" the whole index, not of the view.
+  // The server's own default view counts the same way before the list is in, so the line never changes under the reader.
+  const indexViewOnDefault = indexViewDefault !== null && indexViewServerSelected;
+  const countTotal = (indexViewFilter && !indexViewPending) || indexViewOnDefault ? indexViewAll : size;
+  // What the picker's count column shows. A published view carries its build-time count; a view of the reader's
+  // is counted here, once per change of rows, and only when every row is in.
+  const indexViewOwnCounts = useMemo(() => new Map<string, number | null>(), [pool, indexViewSaved, showDeprecated, partial]);
+  const indexViewCountOf = (key: string): number | null => {
+    if (key === ALL_KEY) return indexViewAll;
+    if (key.startsWith("p:")) return indexViewList?.views.find((v) => v.id === key.slice(2))?.count ?? null;
+    const cached = indexViewOwnCounts.get(key);
+    if (cached !== undefined) return cached;
+    const rules = selectionRules(indexViewOf(key), indexViewList, indexViewSaved);
+    let n: number | null = null;
+    if (rules && !partial) {
+      try {
+        const filter = compileFilter(rules.include, rules.exclude);
+        n = pool.filter((p) => {
+          if (!showDeprecated && p.deprecated) return false;
+          const parts = splitRef(p.ref);
+          return parts !== null && matches(filter, parts.registry, parts.repository);
+        }).length;
+      } catch {
+        n = null;
+      }
+    }
+    indexViewOwnCounts.set(key, n);
+    return n;
+  };
+  // A zero-hit search inside a view: what All would have answered.
+  const indexViewAllHits =
+    indexViewFilter && shown.length === 0 && !awaiting
+      ? pool.filter((p) => (showDeprecated || !p.deprecated) && passes(p)).length
+      : 0;
+
+  /** One scope's command and VS Code link for a view's rules: what a tab menu copies. The header bar keeps the index's own entry. */
+  const indexViewScoped = (alias: string, index: string, rules: ViewRules | null, scope: "global" | "project") => {
+    const r = rules ?? { include: [], exclude: [] };
+    return { ...registryCommand({ alias, index, rules: r, scope }), link: vscodeLink(vscodeExtension, { alias, index }, scope, r) };
+  };
+  const indexViewSite = () => location.origin + indexViewBase().replace(/\/$/, "");
+  const indexViewLink = (sel: ViewSelection) =>
+    shareLink(indexViewSite(), sel, { defaultId: indexViewDefault ?? indexViewList?.default ?? null, saved: indexViewSaved });
+  const indexViewRowActions = {
+    tabs: indexViewTabs,
+    tabsFull: indexViewTabs.length >= 12,
+    selectedKey: indexViewSelected,
+    indexIcons: indexViewList?.icons ?? null,
+    countOf: indexViewCountOf,
+    onPick: indexViewPick,
+    onEdit: indexViewEdit,
+    onNewFrom: indexViewNewFrom,
+    onCopyLink: (key: string) => {
+      const url = indexViewLink(indexViewOf(key)).url;
+      if (url) indexViewCopy(url, "share link");
+    },
+    linkReason: (key: string) => indexViewLink(indexViewOf(key)).reason,
+    onToggleTab: indexViewToggleTab,
+  };
+  const indexViewRepositories = useMemo(() => {
+    const source = scale ? rows : packages;
+    return source === null
+      ? null
+      : [...new Set(source.flatMap((p) => splitRef(p.ref)?.repository ?? []))];
+  }, [scale, rows, packages]);
+  // The editor counts what the count line counts: repositories whose packages the deprecated toggle lets through.
+  const indexViewCounted = useMemo(() => {
+    const source = scale ? rows : packages;
+    return source === null
+      ? null
+      : [...new Set(source.filter((p) => showDeprecated || !p.deprecated).flatMap((p) => splitRef(p.ref)?.repository ?? []))];
+  }, [scale, rows, packages, showDeprecated]);
+
+  /** Saves the draft and closes the editor; a string is the problem the editor's status line says. */
+  const indexViewSave = (): string | null => {
+    const d = indexViewDraft;
+    if (!d) return null;
+    const entry: SavedView = {
+      id: d.savedId ?? newSavedId(),
+      name: d.name,
+      icon: d.icon,
+      base: d.base,
+      include: [...d.include],
+      exclude: [...d.exclude],
+      updated: new Date().toISOString(),
+    };
+    const store = viewStore(indexViewBase());
+    if (!store.saveView(entry)) {
+      return store.readSaved(null).length >= MAX_SAVED && !store.readSaved(null).some((s) => s.id === entry.id)
+        ? `${MAX_SAVED} saved views reached; delete one first`
+        : STORAGE_FAILED;
+    }
+    setIndexViewStorageFailed(false);
+    indexViewRead(indexViewList);
+    indexViewTouched.current = true;
+    setIndexViewSelection({ kind: "saved", id: entry.id });
+    setIndexViewDraft(null);
+    return null;
+  };
+  const indexViewDelete = (): string | null => {
+    const id = indexViewDraft?.savedId;
+    if (!id) return null;
+    const store = viewStore(indexViewBase());
+    if (!store.deleteSaved(id)) return STORAGE_FAILED;
+    if (!store.setTab(`s:${id}`, false)) setIndexViewStorageFailed(true);
+    indexViewRead(indexViewList);
+    indexViewChoose(indexViewHome);
+    return null;
+  };
+
+  /** A command cmd.exe would refuse is copied as the config snippet instead, and the status line says so. */
+  const indexViewCopyCommand = async (scope: "global" | "project", c: ReturnType<typeof registryCommand> | null) => {
+    if (!c) return false;
+    if (!c.tooLong || !c.toml) return indexViewCopy(c.command, `${scope} registry add command`);
+    const ok = await indexViewCopy(c.toml.snippet, `${scope} registry config`);
+    return ok && `The command is ${c.tooLong}; copied the snippet for ${c.toml.file} instead.`;
+  };
+
+  /** The editor's actions over its live draft; every copy form comes from `viewexport`. */
+  const indexViewVscode = (d: ViewDraft): ViewEditorProps["vscode"] => {
+    const rules = { include: d.include, exclude: d.exclude };
+    const link = registry
+      ? vscodeLink(vscodeExtension, { alias: viewSlug(d.name, registry.alias), index: indexViewIndex(registry.index) }, undefined, rules)
+      : { url: null, reason: null };
+    return { url: link.url, reason: link.reason ?? (link.url ? null : "this index has no VS Code link") };
+  };
+  const indexViewActions = (d: ViewDraft): ViewEditorProps["actions"] => {
+    const rules = { include: d.include, exclude: d.exclude };
+    const share = indexViewLink({ kind: "adhoc", name: d.name || null, icon: d.icon, ...rules });
+    const entry = indexEntry({ name: d.name, icon: d.icon, rules, base: d.base, list: indexViewList, registryAlias: registry?.alias ?? null });
+    const alias = viewSlug(d.name, registry?.alias ?? null);
+    const command = (scope: "global" | "project") =>
+      registry ? registryCommand({ alias, index: indexViewIndex(registry.index), rules, scope }) : null;
+    const noRegistry = registry ? null : "this index has no registry address";
+    const copyCommand = (scope: "global" | "project") => () => indexViewCopyCommand(scope, command(scope));
+    return {
+      save: { run: indexViewSave },
+      delete: d.savedId ? { run: indexViewDelete } : null,
+      close: { run: () => setIndexViewDraft(null) },
+      shareLink: { run: () => (share.url ? indexViewCopy(share.url, "share link") : Promise.resolve(false)), disabledReason: share.reason },
+      indexEntry: { run: () => (entry.toml ? indexViewCopy(entry.toml, "index entry") : Promise.resolve(false)), disabledReason: entry.reason },
+      aiPrompt: {
+        run: () => (entry.toml && entry.id ? indexViewCopy(aiPrompt({ toml: entry.toml, id: entry.id, repoUrl }), "AI prompt") : Promise.resolve(false)),
+        disabledReason: entry.reason,
+      },
+      copyGlobal: { run: copyCommand("global"), disabledReason: noRegistry },
+      copyProject: { run: copyCommand("project"), disabledReason: noRegistry },
+    };
+  };
+
+  /**
+   * The six forms of a tab's view for its menu. A published view gives its own command, under its id as the
+   * alias, and what `onCopyLink` copies; a saved one gives what the editor footer gives for it.
+   */
+  const indexViewTabForms = (key: string): TabForms => {
+    if (key.startsWith("s:")) {
+      const s = indexViewSaved.find((x) => x.id === key.slice(2));
+      if (!s) return { vscode: { url: null, reason: null }, actions: {} };
+      const d: ViewDraft = { name: s.name, icon: s.icon, include: [...s.include], exclude: [...s.exclude], base: s.base, savedId: s.id };
+      const { copyGlobal, copyProject, shareLink, indexEntry, aiPrompt } = indexViewActions(d);
+      return { vscode: indexViewVscode(d), actions: { copyGlobal, copyProject, shareLink, indexEntry, aiPrompt } };
+    }
+    const rules = selectionRules(indexViewOf(key), indexViewList, indexViewSaved);
+    const alias = key.slice(2);
+    const scoped = (scope: "global" | "project") => (registry ? indexViewScoped(alias, indexViewIndex(registry.index), rules, scope) : null);
+    const noRegistry = registry ? null : "this index has no registry address";
+    const link = scoped(indexViewBarScope())?.link ?? { url: null, reason: null };
+    const share = indexViewLink(indexViewOf(key));
+    return {
+      vscode: { url: link.url, reason: link.reason ?? (link.url ? null : "this index has no VS Code link") },
+      actions: {
+        copyGlobal: { run: () => indexViewCopyCommand("global", scoped("global")), disabledReason: noRegistry },
+        copyProject: { run: () => indexViewCopyCommand("project", scoped("project")), disabledReason: noRegistry },
+        shareLink: { run: () => (share.url ? indexViewCopy(share.url, "share link") : Promise.resolve(false)), disabledReason: share.reason },
+      },
+    };
+  };
 
   /**
    * How many of `shown` are actually built.
@@ -1548,6 +2223,53 @@ export default function Catalog({
 
   return (
     <section class="catalog" data-slot="catalog">
+      {/* Right under the page banner, above the search line, which gains no control.
+          Nothing here renders before the island has seeded itself, except where the server knows the
+          selection: with a default view the strip, its tab and the default note are in the server's markup. */}
+      {(seeded || indexViewDefault !== null) && indexViewShowStrip && (
+        <ViewTabs
+          tabs={indexViewTabItems}
+          combo={indexViewCombo}
+          indexIcons={indexViewList?.icons ?? null}
+          triggerRef={indexViewTriggerRef}
+          onTab={indexViewPick}
+          onReorder={indexViewReorder}
+          menus={
+            IndexViewPicker && (
+              <>
+                <IndexViewPicker.default
+                  list={indexViewList}
+                  saved={indexViewSaved}
+                  adhoc={indexViewSelection.kind === "adhoc" ? { name: indexViewSelection.name ?? "Untitled view", icon: indexViewSelection.icon } : null}
+                  {...indexViewRowActions}
+                  onNewEmpty={indexViewNewEmpty}
+                />
+                {indexViewTabItems
+                  .filter((t) => t.hasMenu)
+                  .map((t) => (
+                    <IndexViewPicker.TabMenu
+                      key={t.root}
+                      list={indexViewList}
+                      saved={indexViewSaved}
+                      root={t.root}
+                      onPickIn={indexViewPickIn}
+                      formsOf={indexViewTabForms}
+                      {...indexViewRowActions}
+                    />
+                  ))}
+              </>
+            )
+          }
+        />
+      )}
+      {seeded && (indexViewUrlNotice || indexViewListNotice || indexViewStorageFailed) && (
+        // One live region for the problems a view can hit; the count line announces the switch itself.
+        <div class="view-notices" role="status">
+          {indexViewUrlNotice && <p class="view-notice view-notice-warn">{indexViewUrlNotice}</p>}
+          {indexViewListNotice && <p class="view-notice view-notice-warn">{indexViewListNotice}</p>}
+          {indexViewStorageFailed && <p class="view-notice view-notice-warn">{STORAGE_FAILED}</p>}
+        </div>
+      )}
       <div class="controls" data-slot="catalog-toolbar" ref={controlsRef}>
         <div class="search-row">
           {/* Ahead of the field, away from the chips: choosing an order is
@@ -1953,10 +2675,12 @@ export default function Catalog({
               read the whole result list out on every keystroke. */}
           <p class="result-count" role="status" aria-atomic="true">
             {awaiting
-              ? `Loading ${size} packages…`
-              : shown.length === size
-                ? `${size} packages`
-                : `${shown.length} of ${size} packages`}
+              ? indexViewServerSelected
+                ? `Loading ${size} packages…`
+                : "Loading packages…"
+              : shown.length === countTotal
+                ? `${countTotal} packages`
+                : `${shown.length} of ${countTotal} packages`}
             {/* Says why the order ignores the sort control while searching. */}
             {scores && shown.length > 1 && ", best match first"}
           </p>
@@ -1987,6 +2711,19 @@ export default function Catalog({
           <time class="index-updated" datetime={builtAt} title={builtAt}>
             updated {indexAgo(builtAt)}
           </time>
+          {/* What the view does to the list, in the same run of captions. Outside the
+              status region above for the reason the stamp is: it changes with a switch,
+              which the count already announces. */}
+          {(seeded || indexViewDefault !== null) && indexViewShowStrip && (indexViewIsDefault || indexViewFilter) && (
+            <span class="view-state">
+              {indexViewIsDefault && <span class="view-state-note">default view of this index</span>}
+              {(indexViewFilter || indexViewOnDefault) && (
+                <button type="button" class="view-state-all" onClick={() => indexViewChoose(INDEX_VIEW_NONE)}>
+                  show all packages
+                </button>
+              )}
+            </span>
+          )}
           {/* Two buttons rather than one that toggles, for the reason the
               view toggle beside it gives: a single button has to be labelled
               with either the state or the action, and whichever it picks
@@ -2051,6 +2788,20 @@ export default function Catalog({
         </div>
       </div>
 
+      {/* The editor is a side panel beside the list only: the toolbar above keeps the full width. */}
+      <div class="catalog-body" data-editing={indexViewDraft ? "" : undefined}>
+      {indexViewDraft && IndexViewEditor && (
+        <IndexViewEditor
+          draft={indexViewDraft}
+          repositories={indexViewRepositories}
+          counted={indexViewCounted}
+          indexIcons={indexViewList?.icons ?? null}
+          vscode={indexViewVscode(indexViewDraft)}
+          onChange={setIndexViewDraft}
+          actions={indexViewActions(indexViewDraft)}
+        />
+      )}
+      <div class="catalog-list">
       {(degraded || unsearchable) && (
         <p class="empty" data-slot="catalog-notice">
           Search covers only the {packages.length} packages on this page.{" "}
@@ -2060,7 +2811,17 @@ export default function Catalog({
         </p>
       )}
       {shown.length === 0 ? (
-        <p class="empty">No packages match.</p>
+        <p class="empty">
+          No packages match.
+          {indexViewAllHits > 0 && (
+            <>
+              {" "}
+              <button type="button" class="view-link" onClick={() => indexViewChoose(INDEX_VIEW_NONE)}>
+                {zeroHitHint(indexViewAllHits)}
+              </button>
+            </>
+          )}
+        </p>
       ) : view === "table" ? (
         <PackageTable
           packages={visible}
@@ -2096,6 +2857,8 @@ export default function Catalog({
           ))}
         </ul>
       )}
+      </div>
+      </div>
       {/* The sentinel. Outside the list rather than inside it, so it is not a
           stray child of a `<ul>` whose children are all `<li>`, nor of the
           table's grid where it would take a row of tracks. `aria-hidden`

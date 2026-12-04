@@ -1,0 +1,29 @@
+schema = 1
+default = "acme"
+
+[[views]]
+id = "acme"
+name = "Acme"
+icon = "building"
+include = ["acme/*"]
+exclude = ["**/old-*"]
+
+[[views]]
+id = "acme-current"
+parent = "acme"
+name = "Current"
+icon = "rocket"
+exclude = ["**/sunset-*", "**/changelog-only"]
+
+[[views]]
+id = "acme-partners"
+parent = "acme"
+name = "With partners"
+icon = "users"
+include = ["team/*"]
+
+[[views]]
+id = "guild"
+name = "Platform guild"
+icon = "layers"
+include = ["developer-experience-guild/**"]

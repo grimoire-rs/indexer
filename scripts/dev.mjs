@@ -85,6 +85,9 @@ usage: npm run dev -- [--root <index-repo>] [--marketplace-only] [--port <n>] [-
            because Astro's dev server does not route correctly nested
            inside vitest's own Vite (the build path is covered there).
 
+A views.toml at the root is read the way build reads it, so the view strip
+shows its views; the bundled dev index ships one.
+
 Real data, once:  git clone https://github.com/grimoire-rs/index /tmp/index
                   npm run dev -- --root /tmp/index
 `);
@@ -101,6 +104,7 @@ if (values.bulk !== undefined && (!Number.isInteger(bulk) || bulk < 1)) {
 const { loadConfig } = await import("../dist/config.js");
 const { compileIndex } = await import("../dist/data/index.js");
 const { devSite } = await import("../dist/renderer/index.js");
+const { loadViews } = await import("../dist/views/file.js");
 
 const source = values.root ? path.resolve(values.root) : FIXTURE;
 // One scratch root per process, not one shared root. A shared one meant a
@@ -168,10 +172,16 @@ if (await fs.stat(path.join(root, "index")).then(() => true, () => false)) {
   if (bulk) console.log("bulk: ignored — this root ships all.json, not an index/ tree");
 }
 
+const config = await loadConfig(root);
+// An invalid views.toml throws here, as it does for `build`.
+const { file: views, warnings: viewWarnings } = loadViews(root, { registryAlias: config.registry?.alias ?? null });
+for (const w of viewWarnings) console.warn(`warn: ${w}`);
+
 const server = await devSite({
   root,
   outDir,
-  config: await loadConfig(root),
+  config,
+  views,
   // The working tree, not the built copy — this is what makes edits live.
   srcDir: path.join(repo, "src/renderer/astro"),
   port: Number(values.port),
@@ -236,6 +246,15 @@ if (values.smoke) {
         ...marketplace,
       ];
   let failed = 0;
+  // A root with views.toml: the page names the list, and the list URL answers.
+  if (views && !values["marketplace-only"]) {
+    const page = await (await fetch(server.url)).text();
+    const sha = /data-grim-views="([0-9a-f]{64})"/.exec(page)?.[1];
+    const res = sha ? await fetch(at(`c/v/sha256/${sha}.json.gz`)) : null;
+    const ok = res?.status === 200;
+    if (!ok) failed++;
+    console.log(`${ok ? "ok  " : "FAIL"} view list named on the page and served (${sha ?? "not named"}, ${res?.status ?? "-"})`);
+  }
   for (const [url, needle] of checks) {
     const res = await fetch(url);
     const body = await res.text();
@@ -256,6 +275,7 @@ if (values.smoke) {
   process.exit(failed ? 1 : 0);
 }
 
+for (const w of server.viewsWarnings) console.warn(`warn: ${w}`);
 console.log(`\n  ${server.url}\n`);
 
 for (const signal of ["SIGINT", "SIGTERM"]) {

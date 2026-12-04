@@ -140,6 +140,11 @@ export function PackageCard({
               </span>
             )}
           </p>
+          {/* Whose path the package sits under, as the record says it. Display text, not a
+              guarantee: the name is "namespace" on purpose, never "owner". */}
+          <p class="card-ns" title={p.namespace}>
+            {p.namespace}
+          </p>
         </div>
         {/* Under the head, above the description: what the package
             is tagged with. One row, never two — chips that do not fit

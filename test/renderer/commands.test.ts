@@ -48,3 +48,29 @@ describe("no registry", () => {
     expect(derivedIndex(config)).toBeNull();
   });
 });
+
+describe("registryScopeChoices with view rules", () => {
+  const config = resolveConfig({ site, registry: { alias: "acme", index: "https://packages.acme.test" } });
+  const rules = { include: ["a/*"], exclude: ["**/x"] };
+
+  it("is byte-identical without rules", () => {
+    const [g, p] = registryScopeChoices(config);
+    expect(p!.command).toBe(registryAddCommand(config));
+    expect(g!.command).toBe(`grim --global ${registryAddCommand(config)!.slice(5)}`);
+    expect(registryScopeChoices(config, undefined, { include: [], exclude: [] }).map((c) => [c.command, c.href])).toEqual(
+      [g, p].map((c) => [c!.command, c!.href]),
+    );
+  });
+
+  it("draws the filtered bar under an alias override", () => {
+    const [g, p] = registryScopeChoices(config, undefined, rules, "fraud");
+    expect(p!.command).toBe(
+      'grim config registry add fraud --index https://packages.acme.test --include="a/*" --exclude="**/x"',
+    );
+    expect(g!.command.startsWith("grim --global config registry add fraud ")).toBe(true);
+    const q = new URL(g!.href!).searchParams;
+    expect(q.get("alias")).toBe("fraud");
+    expect(q.getAll("include")).toEqual(["a/*"]);
+    expect(q.getAll("exclude")).toEqual(["**/x"]);
+  });
+});

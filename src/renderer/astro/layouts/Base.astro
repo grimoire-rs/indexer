@@ -7,6 +7,7 @@
 // The tokens themselves live in `../styles/tokens.css`, which declares the
 // same layer. That file is the contract; this one only spends it.
 import "../styles/tokens.css";
+import "../styles/views.css";
 // Header and footer are separate components so an index can replace one of
 // them without owning this file — the head, the centered `main`, the copy
 // toast and the whole style block below are what it would otherwise inherit
@@ -22,11 +23,13 @@ interface Props {
   title: string;
   description: string;
   image?: string;
+  /** The index page of an index with a view list: its default view's id, or `null`. Absent everywhere else. */
+  viewDefault?: string | null;
 }
 const { config, digests } = data;
 // `og:image` falls back to the logo before the favicon: a favicon is drawn to
 // read at 16px, and a link preview is not that.
-const { title, description, image = config.logo ?? config.favicon } = Astro.props;
+const { title, description, image = config.logo ?? config.favicon, viewDefault } = Astro.props;
 const builtIndex = derivedIndex(config);
 ---
 
@@ -130,7 +133,7 @@ const view = new URLSearchParams(location.search);
 const arranged = ["sort", "dir", "deprecated", "view"].some((k) =>
   pref("grim.catalog." + k),
 );
-if (view.get("q") || view.get("kind") || view.get("kw") || arranged) {
+if (["q", "kind", "kw"].some((k) => view.get(k)) || arranged) {
   document.documentElement.dataset.query = "";
   setTimeout(() => delete document.documentElement.dataset.query, 3000);
 }
@@ -211,6 +214,27 @@ window.__grimHostOs = () => {
   return null;
 };
     </script>
+    {/*
+      `dataset.viewWrong`: only the index page of an index with a view list.
+      The server rendered the default view's cards (every package when there is
+      no default). A URL that names another view, or carries its own rules,
+      makes that the wrong set, so CSS holds the card list and the count back
+      until the island has the rows. The island drops the flag; the timeout is
+      the failsafe. Set by script only, so with JavaScript off nothing is held.
+      Held: the strip (its selection names the server's view), the card list and
+      the count; `visibility`, so the space stays and nothing moves. The rule
+      rides with the script, so a page without a view list carries neither.
+      `?view=all` is the right set for an index without a default.
+    */}
+    {viewDefault !== undefined && (
+      <Fragment>
+        <style is:inline>@layer grimoire{:root[data-view-wrong] :is(.view-strip,.catalog-list,.result-count){visibility:hidden}}</style>
+        <script is:inline define:vars={{ viewDefault }}>
+const q=new URLSearchParams(location.search),v=q.get("view");
+if(q.has("include")||q.has("exclude")||v!==null&&v!==(viewDefault??"all")){document.documentElement.dataset.viewWrong="";setTimeout(()=>delete document.documentElement.dataset.viewWrong,6000)}
+        </script>
+      </Fragment>
+    )}
   </head>
   <body>
     <SiteHeader />
