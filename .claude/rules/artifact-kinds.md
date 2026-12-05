@@ -91,7 +91,7 @@ Names, not line numbers: lines drift.
 - **grim** (`grimoire-rs/grimoire`). The indexer spawns it in `enrich`. grim
   reads the emitted index through `src/catalog/`: records (including `serves`
   and both spellings, `replaced_by` and `replacedBy`) and the `c/` plane. Its
-  conformance tree, `test/conformance/GRIM_REF`, is regenerated from this repo's
+  conformance tree, `test/conformance/GRIM_COMMIT`, is regenerated from this repo's
   seed.
 - **VS Code extension** (`grimoire-rs/vscode`). It reads the emitted index and
   links to package pages. The site's kind marks follow its `KIND_ICONS`.
@@ -101,7 +101,8 @@ Release order:
 1. grim releases the kind and its reader first.
 2. The indexer admits the kind before any index serves a pointer of it.
 3. The extension lands after grim.
-4. A seed change lands only with a grim tree regeneration and a `GRIM_REF` bump.
+4. A seed change lands only with a grim tree regeneration and a
+   `test/conformance/GRIM_COMMIT` bump.
 5. `test/live/GRIM_COMMIT` moves only when the live suite passes on that grim.
 
 ## Tests that must grow with every kind or interface
