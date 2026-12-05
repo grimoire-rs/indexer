@@ -91,8 +91,9 @@ jobs:
       - run: ocx run -- task lint:workflows
 
   # Diffs the tree the emitters write against grim's checked-in copy at the
-  # release tag test/conformance/GRIM_REF pins. Outside `task check`: it
-  # needs a second repository on disk.
+  # commit test/conformance/GRIM_COMMIT pins. test/conformance/GRIM_REF names
+  # the grim release whose binary runs the views test below. Outside
+  # `task check`: it needs a second repository on disk.
   conformance:
     name: conformance
     runs-on: ubuntu-latest
@@ -108,10 +109,13 @@ jobs:
           tag=$(<test/conformance/GRIM_REF)
           [[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::test/conformance/GRIM_REF is not one release tag of the form v<major>.<minor>.<patch>" >&2; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          sha=$(<test/conformance/GRIM_COMMIT)
+          [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "::error::test/conformance/GRIM_COMMIT is not one full 40-character grim commit SHA" >&2; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: grimoire-rs/grimoire
-          ref: refs/tags/${{ steps.pin.outputs.tag }}
+          ref: ${{ steps.pin.outputs.sha }}
           path: .grim
           sparse-checkout: test/data/conformance
           persist-credentials: false

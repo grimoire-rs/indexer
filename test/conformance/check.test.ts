@@ -3,9 +3,10 @@
 
 /**
  * `gen-conformance.mjs --pinned` diffs the regenerated tree, and the fixture
- * files grim holds, against the manifest grim has checked in at the release tag
- * `GRIM_REF` names, resolved to the commit it peels to. These tests stand a
- * throwaway git repo in for that grim checkout.
+ * files grim holds, against the manifest grim has checked in at the commit
+ * `GRIM_COMMIT` names. A pin is a full commit SHA or a release tag, resolved to
+ * the commit it peels to. These tests stand a throwaway git repo in for that
+ * grim checkout.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -107,8 +108,14 @@ afterAll(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+describe("GRIM_COMMIT", () => {
+  it("contract:I6 IX-R42 is one full 40-character commit SHA and a newline", () => {
+    expect(fs.readFileSync(path.join(HERE, "GRIM_COMMIT"), "utf8")).toMatch(/^[0-9a-f]{40}\n$/);
+  });
+});
+
 describe("GRIM_REF", () => {
-  it("contract:I6 IX-R42 is one v<major>.<minor>.<patch> release tag and a newline", () => {
+  it("is one v<major>.<minor>.<patch> release tag and a newline", () => {
     expect(fs.readFileSync(path.join(HERE, "GRIM_REF"), "utf8")).toMatch(/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\n$/);
   });
 });
@@ -118,6 +125,18 @@ describe("--pinned", { timeout: 60_000 }, () => {
   it("contract:I6 IX-R42 exits 0 when the manifest at the pin matches the regenerated tree", () => {
     const run = pinned(`${good}\n`);
     expect(run.status, run.stderr).toBe(0);
+  });
+
+  it("contract:I6 IX-R42 exits 0 for a full commit SHA whose manifest matches the regenerated tree", () => {
+    const run = pinned(`${git("rev-parse", `${good}^{commit}`)}\n`);
+    expect(run.status, run.stderr).toBe(0);
+  });
+
+  it("contract:I6 IX-R42 exits 69 and names the SHA when the checkout does not hold that commit", () => {
+    const absent = "a".repeat(40);
+    const run = pinned(`${absent}\n`);
+    expect(run.status).toBe(69);
+    expect(run.stderr).toContain(absent);
   });
 
   it("contract:I6 IX-R42 exits 1 and names the file whose sha256 drifted at the pin", () => {
@@ -163,7 +182,7 @@ describe("--pinned", { timeout: 60_000 }, () => {
     }
   });
 
-  it.each(["", "v1.0\n", "1.0.0\n", "V1.0.0\n", "v1.0.0-rc.1\n", "v01.0.0\n", `${"a".repeat(40)}\n`, "main\n", "v1.0.0 v1.0.1\n"])("contract:I6 IX-R42 exits 65 for the malformed pin %j", (pin) => {
+  it.each(["", "v1.0\n", "1.0.0\n", "V1.0.0\n", "v1.0.0-rc.1\n", "v01.0.0\n", `${"a".repeat(39)}\n`, `${"A".repeat(40)}\n`, "main\n", "v1.0.0 v1.0.1\n"])("contract:I6 IX-R42 exits 65 for the malformed pin %j", (pin) => {
     const run = pinned(pin);
     expect(run.status, run.stderr).toBe(65);
   });
