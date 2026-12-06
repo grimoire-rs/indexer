@@ -11,7 +11,23 @@ announced. Everything in the Contract tier moves only in a major — so a commit
 that moves one says which component and where, old → new, in its subject or
 body, because that is all a reader gets here.
 
-## [0.8.1] - 2026-12-05
+## [0.8.2] - 2026-12-06
+
+### Added
+
+- Let a view start collapsed in the picker *(views)*
+- A parent view shows its own packages and its descendants' *(views)* **BREAKING**
+- **Migration:** views.toml files written for 0.8.1 resolve to different package sets. See docs/ops/upgrade-notes.md.
+
+### Changed
+
+- Drop the sub-view list from a bookmarked tab's menu *(site)*
+
+### Fixed
+
+- Leave a gap between the picker's last row and the next section's rule *(site)*
+
+## [0.8.1] - 2026-12-06
 
 ### Added
 
@@ -480,6 +496,7 @@ body, because that is all a reader gets here.
 
 - Declare a bin npm will not silently strip
 
+[0.8.2]: https://github.com/grimoire-rs/indexer/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/grimoire-rs/indexer/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/grimoire-rs/indexer/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/grimoire-rs/indexer/compare/v0.7.0...v0.7.1
