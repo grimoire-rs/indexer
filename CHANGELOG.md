@@ -11,6 +11,19 @@ announced. Everything in the Contract tier moves only in a major — so a commit
 that moves one says which component and where, old → new, in its subject or
 body, because that is all a reader gets here.
 
+## [0.8.1] - 2026-12-05
+
+### Added
+
+- Read views.toml and compile the view list *(views)*
+- Send view changes to maintainer review *(validate)*
+- Publish and retain the view list *(emit)*
+- Browse, bookmark, edit and copy index views *(site)*
+
+### Documentation
+
+- Document views.toml and index views *(reference)*
+
 ## [0.8.0] - 2026-11-24
 
 ### Added
@@ -467,6 +480,7 @@ body, because that is all a reader gets here.
 
 - Declare a bin npm will not silently strip
 
+[0.8.1]: https://github.com/grimoire-rs/indexer/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/grimoire-rs/indexer/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/grimoire-rs/indexer/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/grimoire-rs/indexer/compare/v0.6.3...v0.7.0
