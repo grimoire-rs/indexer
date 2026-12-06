@@ -548,7 +548,6 @@ export default function Catalog({
   const [indexViewSaved, setIndexViewSaved] = useState<SavedView[]>([]);
   const [indexViewTabs, setIndexViewTabs] = useState<string[]>([]);
   const [indexViewLast, setIndexViewLast] = useState<string | null>(null);
-  const [indexViewPins, setIndexViewPins] = useState<Record<string, string>>({});
   const indexViewHome: ViewSelection = indexViewDefault ? { kind: "published", id: indexViewDefault } : INDEX_VIEW_NONE;
   const [indexViewSelection, setIndexViewSelection] = useState<ViewSelection>(indexViewHome);
   const [indexViewDraft, setIndexViewDraftNow] = useState<ViewDraft | null>(null);
@@ -965,7 +964,6 @@ export default function Catalog({
     setIndexViewSaved(saved);
     setIndexViewTabs(store.readTabs(list, saved));
     setIndexViewLast(store.readLast(list, saved));
-    setIndexViewPins(store.readPins(list, saved));
     return saved;
   };
 
@@ -1040,12 +1038,6 @@ export default function Catalog({
   const indexViewPick = (key: string) => {
     indexViewChoose(indexViewOf(key));
     if (!indexViewTabKeys.includes(key) && viewStore(indexViewBase()).writeLast(key)) setIndexViewLast(key);
-  };
-  /** A pick made inside a bookmarked view's menu: the tab keeps it and reads `Root › Child`. */
-  const indexViewPickIn = (root: string, key: string) => {
-    indexViewChoose(indexViewOf(key));
-    const store = viewStore(indexViewBase());
-    if (store.setPin(root, key)) setIndexViewPins(store.readPins(indexViewList, indexViewSaved));
   };
   // Only the bookmarks the strip shows are reordered; an entry it hides (the default view's, an unknown one) keeps its place in storage.
   const indexViewReorder = (roots: string[]) => {
@@ -1791,14 +1783,7 @@ export default function Catalog({
   const indexViewDefaultId = indexViewDefault ?? indexViewList?.default ?? null;
   const indexViewIsDefault =
     indexViewDraft === null && indexViewDefaultId !== null && indexViewSelection.kind === "published" && indexViewSelection.id === indexViewDefaultId;
-  /** Whether the published view `key` sits somewhere below `root`. */
-  const indexViewInside = (root: string, key: string): boolean => {
-    if (!root.startsWith("p:") || !key.startsWith("p:")) return false;
-    const byId = new Map(indexViewList?.views.map((v) => [v.id, v]));
-    for (let at = byId.get(key.slice(2))?.parent; at; at = byId.get(at)?.parent) if (`p:${at}` === root) return true;
-    return false;
-  };
-  // All first, the index's default view, then the bookmarks; a bookmarked view keeps its own last pick.
+  // All first, the index's default view, then the bookmarks.
   const indexViewDefaultRoot =
     indexViewDefaultId !== null &&
     (indexViewList ? indexViewList.views.some((v) => v.id === indexViewDefaultId) : !!views?.defaultName)
@@ -1812,24 +1797,18 @@ export default function Catalog({
   const indexViewTabItems = indexViewRoots.flatMap((root): TabItem[] => {
     if (root === ALL_KEY) {
       const selected = indexViewDraft === null && indexViewSelection.kind === "all";
-      return [{ key: ALL_KEY, root, title: "All", rootTitle: "All", icon: "layers", tip: "All packages", selected, hasMenu: false, movable: false }];
+      return [{ key: ALL_KEY, title: "All", icon: "layers", tip: "All packages", selected, hasMenu: false, movable: false }];
     }
     const own = indexViewNamed(root);
     if (!own) return [];
     const isDefault = root === indexViewDefaultRoot;
-    const pin = isDefault ? undefined : indexViewPins[root];
-    const inner = pin !== undefined && pin !== root && indexViewInside(root, pin) ? indexViewNamed(pin) : null;
-    const key = inner ? pin! : root;
-    const shown = inner ?? own;
     return [
       {
-        key,
-        root,
-        title: inner ? `${own.name} › ${inner.name}` : own.name,
-        rootTitle: own.name,
-        icon: shown.icon,
-        tip: shown.description,
-        selected: indexViewDraft === null && key === indexViewKey,
+        key: root,
+        title: own.name,
+        icon: own.icon,
+        tip: own.description,
+        selected: indexViewDraft === null && root === indexViewKey,
         hasMenu: !isDefault,
         movable: !isDefault,
       },
@@ -2248,11 +2227,10 @@ export default function Catalog({
                   .filter((t) => t.hasMenu)
                   .map((t) => (
                     <IndexViewPicker.TabMenu
-                      key={t.root}
+                      key={t.key}
                       list={indexViewList}
                       saved={indexViewSaved}
-                      root={t.root}
-                      onPickIn={indexViewPickIn}
+                      root={t.key}
                       formsOf={indexViewTabForms}
                       {...indexViewRowActions}
                     />

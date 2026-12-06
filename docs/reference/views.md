@@ -448,9 +448,8 @@ menu lists what you can do with that view: remove the bookmark, then edit it (a
 saved view) or make a new view from it (a published one), then the same ways to
 add or share it that the editor's footer offers: the global and project
 commands, open in VS Code, a share link, and for a saved view the index entry
-and the AI prompt. A published view that has narrower views lists them under
-**Views inside**, and a pick there shows on the tab as `Root › Child` and is
-remembered for that tab. Drag a
+and the AI prompt. To reach a view's narrower views, use the picker; a narrower
+view can be bookmarked on its own. Drag a
 bookmarked tab sideways (the pointer turns into a hand over it), or press Alt+Left or Alt+Right on it, to reorder the
 bookmarks, which sit after a thin separator; the order is kept in this browser, and **All**, the default
 view and the combo tab stay where they are. At the right

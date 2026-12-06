@@ -234,23 +234,6 @@ describe("writing", () => {
     expect(s.readTabs(null, saved)).toEqual(["p:ghost"]);
   });
 
-  it("pins: a bookmarked view's own pick, re-read before each write, unknown ids skipped on read", () => {
-    const st = new FakeStorage();
-    const s = viewStore("/", st);
-    expect(s.readPins(list, [])).toEqual({});
-    expect(s.setPin("p:payments", "p:cards")).toBe(true);
-    // Another tab's pin survives this tab's write.
-    st.data.set("grim.views.v1:/:pins", JSON.stringify({ "p:payments": "p:cards", "p:acme": "p:fraud" }));
-    expect(s.setPin("p:payments", "p:fraud")).toBe(true);
-    expect(s.readPins(list, [])).toEqual({ "p:payments": "p:fraud", "p:acme": "p:fraud" });
-    st.data.set("grim.views.v1:/:pins", JSON.stringify({ "p:ghost": "p:cards", "p:acme": "nope", "p:payments": "p:cards" }));
-    expect(s.readPins(list, [])).toEqual({ "p:payments": "p:cards" });
-    expect(s.setPin("junk", "p:cards")).toBe(false);
-    expect(viewStore("/", blocked()).setPin("p:acme", "p:cards")).toBe(false);
-    st.data.set("grim.views.v1:/:pins", "[1]");
-    expect(s.readPins(list, [])).toEqual({});
-  });
-
   it("last: one pick, unknown ids read null", () => {
     const s = viewStore("/", new FakeStorage());
     expect(s.writeLast("p:acme")).toBe(true);

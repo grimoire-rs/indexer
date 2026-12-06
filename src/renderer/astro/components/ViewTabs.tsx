@@ -22,11 +22,7 @@ export const ALL_KEY = "all";
 export interface TabItem {
   /** What a click selects: `all`, or `p:<id>` / `s:<id>`, the storage form of a pick. */
   key: string;
-  /** The tab's own root, which differs from `key` once a narrower view was picked inside it. */
-  root: string;
-  /** `Root` or `Root › Child`. */
   title: string;
-  rootTitle: string;
   icon: string | null;
   tip: string | null;
   selected: boolean;
@@ -117,7 +113,7 @@ export default function ViewTabs(props: ViewTabsProps) {
     measure(true);
     const list = listRef.current;
     // A tab that went away (its bookmark was removed from its menu) takes focus with it; hand it to the tab that took its place.
-    const roots = tabs.map((t) => t.root);
+    const roots = tabs.map((t) => t.key);
     const gone = prevRoots.current.findIndex((r) => !roots.includes(r));
     prevRoots.current = roots;
     if (gone >= 0 && list && (!document.activeElement || document.activeElement === document.body)) {
@@ -169,7 +165,7 @@ export default function ViewTabs(props: ViewTabsProps) {
   const press = (e: PointerEvent, t: TabItem) => {
     if (!t.movable || e.pointerType === "touch" || e.button !== 0) return;
     const item = (e.currentTarget as HTMLElement).closest<HTMLElement>(".vt-item")!;
-    drag.current = { root: t.root, item, pointerId: e.pointerId, startX: e.clientX, active: false, others: [], from: 0, mid: 0, width: 0, to: 0, onKey: null };
+    drag.current = { root: t.key, item, pointerId: e.pointerId, startX: e.clientX, active: false, others: [], from: 0, mid: 0, width: 0, to: 0, onKey: null };
     // Captured from the press, so a fast move that leaves the tab still reaches it.
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   };
@@ -214,13 +210,13 @@ export default function ViewTabs(props: ViewTabsProps) {
     if (!t.movable || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
     // Alt+Arrow is the browser's back and forward.
     e.preventDefault();
-    const roots = tabs.filter((x) => x.movable).map((x) => x.root);
-    const at = roots.indexOf(t.root);
+    const roots = tabs.filter((x) => x.movable).map((x) => x.key);
+    const at = roots.indexOf(t.key);
     const to = at + (e.key === "ArrowLeft" ? -1 : 1);
     if (to < 0 || to >= roots.length) return;
     roots.splice(at, 1);
-    roots.splice(to, 0, t.root);
-    focusAfter.current = t.root;
+    roots.splice(to, 0, t.key);
+    focusAfter.current = t.key;
     setMoved(`Moved ${t.title} to position ${to + 1} of ${roots.length}`);
     props.onReorder(roots);
   };
@@ -234,7 +230,7 @@ export default function ViewTabs(props: ViewTabsProps) {
       <div class="vt-list" role="group" aria-label="Views" ref={listRef}>
         <span class="vt-ink" aria-hidden="true" ref={inkRef} />
         {tabs.map((t) => (
-          <span class="vt-item" key={t.root} data-menu={t.hasMenu ? tabMenuId(t.root) : undefined} data-movable={t.movable ? t.root : undefined}>
+          <span class="vt-item" key={t.key} data-menu={t.hasMenu ? tabMenuId(t.key) : undefined} data-movable={t.movable ? t.key : undefined}>
             <button
               type="button"
               class="vt-tab"
@@ -250,7 +246,7 @@ export default function ViewTabs(props: ViewTabsProps) {
                 if (!wasOpen) (e.currentTarget as HTMLElement).closest(".vt-item")?.querySelector<HTMLElement>(".vt-drop")?.click();
               }}
               onPointerDown={(e) => {
-                menuWasOpen.current = document.getElementById(tabMenuId(t.root))?.matches(":popover-open") ?? false;
+                menuWasOpen.current = document.getElementById(tabMenuId(t.key))?.matches(":popover-open") ?? false;
                 press(e, t);
               }}
               onPointerMove={move}
@@ -259,17 +255,17 @@ export default function ViewTabs(props: ViewTabsProps) {
               onKeyDown={(e) => nudge(e, t)}
               onDragStart={t.movable ? (e) => e.preventDefault() : undefined}
             >
-              {t.root === ALL_KEY ? <Layers size={14} aria-hidden="true" /> : <ViewIcon name={t.icon} indexIcons={indexIcons} size={14} />}
+              {t.key === ALL_KEY ? <Layers size={14} aria-hidden="true" /> : <ViewIcon name={t.icon} indexIcons={indexIcons} size={14} />}
               <span class="vt-name">{t.title}</span>
             </button>
             {t.hasMenu && (
               <button
                 type="button"
                 class="vt-drop"
-                popovertarget={tabMenuId(t.root)}
+                popovertarget={tabMenuId(t.key)}
                 aria-haspopup="menu"
-                aria-label={`Actions for ${t.rootTitle}`}
-                title={`Actions for ${t.rootTitle}`}
+                aria-label={`Actions for ${t.title}`}
+                title={`Actions for ${t.title}`}
               >
                 <Ellipsis size={14} aria-hidden="true" />
               </button>

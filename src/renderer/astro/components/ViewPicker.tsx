@@ -46,7 +46,6 @@ export interface TabMenuProps extends RowActions {
   saved: SavedView[];
   /** The bookmarked view this menu belongs to, `p:<id>` or `s:<id>`. */
   root: string;
-  onPickIn: (root: string, key: string) => void;
   /** The copy forms of a tab's view; called only while its menu is open. */
   formsOf: (key: string) => TabForms;
 }
@@ -386,23 +385,13 @@ function MenuItem(p: { Icon: LucideIcon; text: string; title: string; reason?: s
   );
 }
 
-/** A bookmarked view's menu, as the strip's chevron opens it: actions for the view like a context menu, then what narrows it. */
+/** A bookmarked view's menu, as the strip's chevron opens it: actions for the view like a context menu. */
 export function TabMenu(props: TabMenuProps) {
   const { list, root, saved } = props;
   const panel = usePanel(tabMenuId(root), 12, "start", () => closing.reset());
   const closing = useClosing(props, panel.hide);
-  const kids = useMemo(() => childrenOf(list), [list]);
-  const rows: Row[] = [];
   const start = list?.views.find((v) => `p:${v.id}` === root);
   const own = saved.find((x) => `s:${x.id}` === root);
-  if (panel.open && start) {
-    const walk = (v: PublishedView, depth: number) => {
-      rows.push(publishedRow(v, depth, v.id === list?.default, null));
-      for (const c of kids.get(v.id) ?? []) walk(c, depth + 1);
-    };
-    walk(start, 0);
-  }
-  const a: RowActions = { ...closing.actions, onPick: (key) => { props.onPickIn(root, key); panel.hide(); } };
   const forms = panel.open ? props.formsOf(root) : null;
   // The items render after the popover opens, so the toggle handler can come too early to find one.
   useEffect(() => {
@@ -449,14 +438,6 @@ export function TabMenu(props: TabMenuProps) {
               );
             })}
           </div>
-          {rows.length > 1 && (
-            <>
-              <p class="vp-cap" data-rule="" id={`${tabMenuId(root)}-in`}>Views inside</p>
-              <ul class="vp-list" aria-labelledby={`${tabMenuId(root)}-in`}>
-                {rows.map((r) => <RowItem key={r.key} row={r} a={a} copied={closing.copied === r.key} />)}
-              </ul>
-            </>
-          )}
         </>
       )}
     </div>

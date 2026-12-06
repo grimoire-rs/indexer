@@ -132,7 +132,6 @@ const button = (host: ParentNode, text: string) =>
 const tab = (host: HTMLElement, text: string) =>
   [...host.querySelectorAll<HTMLElement>(".vt-tab")].find((b) => b.textContent?.includes(text));
 const BOOKMARKS_KEY = "grim.views.v1:/:tabs";
-const PINS_KEY = "grim.views.v1:/:pins";
 const SAVED_KEY = "grim.views.v1:/:saved";
 const LAST_KEY = "grim.views.v1:/:last";
 
@@ -566,34 +565,6 @@ describe("picker, bookmarks and storage", () => {
     expect(names(host)).toEqual(["ledger", "lint"]);
   });
 
-  it("a bookmarked view with narrower views has its own menu; a pick there reads Root › Child and is remembered", async () => {
-    localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(["p:payments"]));
-    const host = mount("/");
-    await until(() => expect(tab(host, "Payments")).toBeDefined());
-    expect(host.querySelector('button[aria-label="Actions for Payments"]')).not.toBeNull();
-    // Only a bookmark has a menu: All has none.
-    expect(host.querySelectorAll(".vt-list .vt-drop")).toHaveLength(2);
-    await until(() => expect(host.querySelector(".view-menu")).not.toBeNull());
-    act(() => {
-      host.querySelector(".view-menu")!.dispatchEvent(Object.assign(new Event("toggle"), { newState: "open" }));
-    });
-    await until(() => expect([...host.querySelectorAll(".view-menu .vp-name")].map((n) => n.textContent)).toEqual(["Payments", "Cards", "Fraud"]));
-    click([...host.querySelectorAll<HTMLElement>(".view-menu .vp-pick")].find((b) => b.textContent?.includes("Cards")));
-    await settle();
-    expect(strip(host)).toContain("Payments › Cards");
-    expect(tab(host, "Payments › Cards")!.getAttribute("aria-pressed")).toBe("true");
-    expect(JSON.parse(localStorage.getItem(PINS_KEY)!)).toEqual({ "p:payments": "p:cards" });
-    expect(localStorage.getItem(LAST_KEY)).toBeNull();
-    expect(names(host)).toEqual(["ledger", "lint"]);
-    // Another view, then back by the tab: it returns to the remembered child.
-    click(tab(host, "All"));
-    await settle();
-    expect(names(host)).toHaveLength(TOTAL);
-    click(tab(host, "Payments › Cards"));
-    await settle();
-    expect(names(host)).toEqual(["ledger", "lint"]);
-  });
-
   /** Opens the menu behind a bookmarked tab's chevron, as the browser would on a click. */
   const openMenu = async (host: HTMLElement, root: string) => {
     const id = `grim-view-menu-${root.replace(":", "-")}`;
@@ -646,18 +617,17 @@ describe("picker, bookmarks and storage", () => {
     expect(document.activeElement?.classList.contains("vt-tab")).toBe(true);
   });
 
-  it("a published bookmark with narrower views adds a Views inside group; picking a child selects it inside the tab", async () => {
+  it("a published bookmark with narrower views has its own menu, with its actions and no list of views inside", async () => {
     localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(["p:payments"]));
     const host = mount("/");
     await until(() => expect(tab(host, "Payments")).toBeDefined());
+    expect(host.querySelector('button[aria-label="Actions for Payments"]')).not.toBeNull();
+    // Only a bookmark has a menu: All has none.
+    expect(host.querySelectorAll(".vt-list .vt-drop")).toHaveLength(2);
     const menu = await openMenu(host, "p:payments");
     expect(items(menu)).toEqual(PUBLISHED_ITEMS);
-    expect(menu.querySelector(".vp-cap")!.textContent).toBe("Views inside");
-    expect([...menu.querySelectorAll(".vp-name")].map((n) => n.textContent)).toEqual(["Payments", "Cards", "Fraud"]);
-    expect(menu.querySelector('button[aria-label="Bookmark Payments"]')).not.toBeNull();
-    click([...menu.querySelectorAll<HTMLElement>(".vp-pick")].find((b) => b.textContent?.includes("Cards")));
-    await settle();
-    expect(tab(host, "Payments › Cards")!.getAttribute("aria-pressed")).toBe("true");
+    expect(menu.querySelector(".vp-list")).toBeNull();
+    expect(menu.textContent).not.toContain("Views inside");
   });
 
   it("a bookmarked saved view offers Edit view, the index forms too, and Edit view opens the editor on it", async () => {
@@ -758,13 +728,6 @@ describe("picker, bookmarks and storage", () => {
     const host = mount("/", { withDefault: true });
     await until(() => expect(tab(host, "Fraud")).toBeDefined());
     expect(host.querySelectorAll(".vt-list .vt-drop")).toHaveLength(1);
-  });
-
-  it("restores a remembered child after a reload", async () => {
-    localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(["p:payments"]));
-    localStorage.setItem(PINS_KEY, JSON.stringify({ "p:payments": "p:cards" }));
-    const host = mount("/");
-    await until(() => expect(strip(host)).toContain("Payments › Cards"));
   });
 
   it("says nothing about the view in a notice bar, and counts each saved view in the picker", async () => {

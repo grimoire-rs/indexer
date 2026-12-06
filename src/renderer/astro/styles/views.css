@@ -651,13 +651,6 @@
     display: flex;
     flex-direction: column;
   }
-  /* The rows under "Views inside" match the action items above them. */
-  .view-menu .vp-row {
-    min-height: 1.75rem;
-  }
-  .view-menu .vp-pick {
-    font-size: inherit;
-  }
   .vm-sep {
     margin: var(--grim-space-2) var(--grim-space-4);
     border-top: var(--grim-border-width) solid var(--grim-color-border);

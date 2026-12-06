@@ -484,23 +484,6 @@ export function viewStore(base: string, storage?: Storage | null) {
       const now = Array.isArray(raw) ? raw.filter((t): t is string => typeof t === "string" && t !== pick) : [];
       return this.writeTabs(on ? [...now, pick] : now);
     },
-    /** A bookmarked parent's own last pick, `root pick -> inner pick`: a tab reads `Root › Child` and returns to it. */
-    readPins(list: PublishedViewList | null, saved: SavedView[]): Record<string, string> {
-      const raw = read("pins");
-      const out: Record<string, string> = {};
-      if (!isObject(raw)) return out;
-      for (const [root, pick] of Object.entries(raw).slice(0, MAX_TABS)) {
-        if (known(root, list, saved) && known(pick, list, saved)) out[root] = pick;
-      }
-      return out;
-    },
-    /** Re-reads the key first, like `setTab`, so another tab's pin survives. */
-    setPin(root: string, pick: string): boolean {
-      if (!PICK.test(root) || !PICK.test(pick)) return false;
-      const raw = read("pins");
-      const now = isObject(raw) ? raw : {};
-      return write("pins", { ...now, [root]: pick });
-    },
     readLast: (list: PublishedViewList | null, saved: SavedView[]): string | null =>
       picks([read("last")], list, saved)[0] ?? null,
     writeLast: (pick: string): boolean => PICK.test(pick) && write("last", pick),
