@@ -94,12 +94,13 @@ carry a real sentence, because a fixture holding a date hides the fact that
 the banner has a reason to show.
 
 `views.toml` gives the dev site its view strip: `acme` (every `acme/*` but
-`old-helper`), two children of it (`acme-current` narrows by exclude,
-`acme-partners` widens by include) and `guild` (only `long-address`). It sets
+`old-helper`, plus `team/*` from its child), two children of it
+(`acme-current` is `acme/*` minus the sunset and changelog-only packages,
+`acme-partners` is only `team/*`) and `guild` (only `long-address`). It sets
 `default = "acme"`, so the landing page opens on the Acme view: its tab is
 selected, the address bar reads `?view=acme`, and the cards are the Acme ones.
-The package states outside `acme/*` (`gitlab.com/team/mirror`, `long-address`,
-the deprecated `old-helper`) show under **All** or their own view —
+The package states outside the Acme view (`long-address`, the deprecated
+`old-helper`) show under **All** or their own view —
 open `/?view=all`. Delete the `default` line to land on every package, or the
 whole file to see the strip an index without views gets: All and the new-view
 button.

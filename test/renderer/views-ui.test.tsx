@@ -84,7 +84,7 @@ function mount(
       packages={opts.packages ?? ROWS}
       vscodeExtension={registry ? "grim.ext" : null}
       builtAt={BUILT_AT}
-      views={withDefault && list ? { sha256: list.sha256, size: list.size, default: "fraud", defaultCount: 4, defaultName: "Fraud", defaultIcon: null } : undefined}
+      views={withDefault && list ? { sha256: list.sha256, size: list.size, default: "fraud", defaultCount: 2, defaultName: "Fraud", defaultIcon: null } : undefined}
       registry={registry ? { alias: "acme", index: "https://idx.example" } : undefined}
       href={opts.href}
       searchDigest={opts.searchDigest}
@@ -186,7 +186,7 @@ describe("first render", () => {
       const server = document.createElement("div");
       history.replaceState({}, "", "/");
       render(
-        <Catalog packages={ROWS} vscodeExtension={null} builtAt={BUILT_AT} views={withDefault ? { sha256: WITH_DEFAULT.sha256, size: WITH_DEFAULT.size, default: "fraud", defaultCount: 4, defaultName: "Fraud", defaultIcon: null } : undefined} />,
+        <Catalog packages={ROWS} vscodeExtension={null} builtAt={BUILT_AT} views={withDefault ? { sha256: WITH_DEFAULT.sha256, size: WITH_DEFAULT.size, default: "fraud", defaultCount: 2, defaultName: "Fraud", defaultIcon: null } : undefined} />,
         server,
       );
       const first = server.innerHTML;
@@ -194,7 +194,7 @@ describe("first render", () => {
       history.replaceState({}, "", "/?view=cards&include=acme/*");
       const again = document.createElement("div");
       render(
-        <Catalog packages={ROWS} vscodeExtension={null} builtAt={BUILT_AT} views={withDefault ? { sha256: WITH_DEFAULT.sha256, size: WITH_DEFAULT.size, default: "fraud", defaultCount: 4, defaultName: "Fraud", defaultIcon: null } : undefined} />,
+        <Catalog packages={ROWS} vscodeExtension={null} builtAt={BUILT_AT} views={withDefault ? { sha256: WITH_DEFAULT.sha256, size: WITH_DEFAULT.size, default: "fraud", defaultCount: 2, defaultName: "Fraud", defaultIcon: null } : undefined} />,
         again,
       );
       expect(again.innerHTML).toBe(first);
@@ -223,14 +223,14 @@ describe("first render", () => {
           packages={ROWS}
           vscodeExtension={null}
           builtAt={BUILT_AT}
-          views={{ sha256: WITH_DEFAULT.sha256, size: WITH_DEFAULT.size, default: "fraud", defaultCount: 4, defaultName: "Fraud", defaultIcon: null }}
+          views={{ sha256: WITH_DEFAULT.sha256, size: WITH_DEFAULT.size, default: "fraud", defaultCount: 2, defaultName: "Fraud", defaultIcon: null }}
           defaultRules={fraud.effective}
         />,
         host,
       ),
     );
-    expect(names(host).sort()).toEqual(["ledger", "lint", "model", "scorer"]);
-    expect(countLine(host)).toContain(`4 of ${TOTAL} packages`);
+    expect(names(host).sort()).toEqual(["model", "scorer"]);
+    expect(countLine(host)).toContain(`2 of ${TOTAL} packages`);
   });
 
   it("shows a plain namespace line on every card, with no label in front", async () => {
@@ -344,7 +344,7 @@ describe("selection from the URL", () => {
   it("?view=cards selects it as the combo tab and says how much it hides in the count line, with no notice bar", async () => {
     const host = mount("/?view=cards");
     await until(() => expect(countLine(host)).toContain(`2 of ${TOTAL} packages`));
-    expect(names(host)).toEqual(["ledger", "lint"]);
+    expect(names(host)).toEqual(["model", "scorer"]);
     expect(tab(host, "Cards")!.getAttribute("aria-pressed")).toBe("true");
     expect(tab(host, "Cards")!.closest(".vt-combo")).not.toBeNull();
     expect(countLine(host)).toContain("show all packages");
@@ -372,7 +372,7 @@ describe("selection from the URL", () => {
 
   it("the default view is a tab after All, says so in the count line, and show all packages selects All", async () => {
     const host = mount("/", { withDefault: true });
-    await until(() => expect(countLine(host)).toContain(`4 of ${TOTAL} packages`));
+    await until(() => expect(countLine(host)).toContain(`2 of ${TOTAL} packages`));
     expect(strip(host)).toEqual(["All", "Fraud", "Pick a view"]);
     expect(tab(host, "Fraud")!.getAttribute("aria-pressed")).toBe("true");
     expect(countLine(host)).toContain("default view of this index");
@@ -474,7 +474,7 @@ describe("picker, bookmarks and storage", () => {
   it("collapses and expands a branch, and a search opens every branch", async () => {
     const host = mount("/");
     await opened(host);
-    // Open to begin with, so a narrower view shows under its parent at once.
+    // Open to begin with, so a view below it shows under its parent at once.
     expect([...host.querySelectorAll(".vp-name")].map((n) => n.textContent)).toEqual(["All", "Acme", "Payments", "Cards", "Fraud"]);
     click(host.querySelector('.view-picker button[aria-label="Expand or collapse Acme"]'));
     await settle();
@@ -562,7 +562,7 @@ describe("picker, bookmarks and storage", () => {
     expect(tab(host, "Cards")!.getAttribute("aria-pressed")).toBe("false");
     click(tab(host, "Cards"));
     await settle();
-    expect(names(host)).toEqual(["ledger", "lint"]);
+    expect(names(host)).toEqual(["model", "scorer"]);
   });
 
   /** Opens the menu behind a bookmarked tab's chevron, as the browser would on a click. */
@@ -599,7 +599,7 @@ describe("picker, bookmarks and storage", () => {
     expect(opens).toBe(1);
   });
 
-  it("a bookmarked published view without narrower views lists the view's actions and the copy forms; Remove bookmark removes it and keeps focus on a tab", async () => {
+  it("a bookmarked published view without views below it lists the view's actions and the copy forms; Remove bookmark removes it and keeps focus on a tab", async () => {
     localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(["p:fraud", "p:payments"]));
     const host = mount("/");
     await until(() => expect(tab(host, "Fraud")).toBeDefined());
@@ -617,7 +617,7 @@ describe("picker, bookmarks and storage", () => {
     expect(document.activeElement?.classList.contains("vt-tab")).toBe(true);
   });
 
-  it("a published bookmark with narrower views has its own menu, with its actions and no list of views inside", async () => {
+  it("a published bookmark with views below it has its own menu, with its actions and no list of views inside", async () => {
     localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(["p:payments"]));
     const host = mount("/");
     await until(() => expect(tab(host, "Payments")).toBeDefined());

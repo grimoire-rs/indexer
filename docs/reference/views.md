@@ -98,7 +98,7 @@ Shared links, saved tabs and copied entries hold the id. A root view has depth
 | Views in one file | 1,024 |
 | Depth of a view | 5 |
 | Patterns in one own `include` or `exclude` list | 16 |
-| Patterns in one effective list, a URL list or a saved list | 80 |
+| Patterns in one effective `include` (its own and every view's below it), a URL list or a saved list | 80, enforced by the build |
 | `name` | 64 code points |
 | `description` | 280 code points |
 | `views.toml` | 1 MiB |
@@ -144,37 +144,44 @@ and no `exclude` pattern matches.
 
 ## Effective rules {#effective}
 
-A view's effective `include` is its own list appended to its ancestors',
-root first. The effective `exclude` is built the same way. An exact duplicate
-is removed, and the first kept.
+A view's effective `include` is its own list followed by the own list of every
+view below it, depth first with children in file order. A parent shows what
+its descendants show; a child never inherits an include. The effective
+`exclude` is the own lists of its ancestors, root first, then its own. An exact
+duplicate is removed in both, and the first kept.
 
 For the example file above:
 
 | View | `effective.include` | `effective.exclude` |
 |---|---|---|
-| `acme` | `acme/*` | `**/legacy-*` |
-| `payments` | `acme/*`, `acme/payments/*` | `**/legacy-*` |
-| `cards` | `acme/*`, `acme/payments/*`, `acme/payments/cards/*` | `**/legacy-*` |
-| `fraud` | `acme/*`, `acme/payments/*`, `acme/payments/cards/*`, `acme/payments/cards/fraud/**` | `**/legacy-*` |
+| `acme` | `acme/*`, `acme/payments/*`, `acme/payments/cards/*`, `acme/payments/cards/fraud/**` | `**/legacy-*` |
+| `payments` | `acme/payments/*`, `acme/payments/cards/*`, `acme/payments/cards/fraud/**` | `**/legacy-*` |
+| `cards` | `acme/payments/cards/*`, `acme/payments/cards/fraud/**` | `**/legacy-*` |
+| `fraud` | `acme/payments/cards/fraud/**` | `**/legacy-*` |
 
 With registry `ghcr.io`:
 
-- `acme/lint` shows in all four views.
-- `acme/payments/ledger` shows in `payments`, `cards` and `fraud`.
-- `acme/payments/cards/fraud/scorer` shows in `fraud` only.
+- `acme/lint` shows in `acme` only.
+- `acme/payments/ledger` shows in `acme` and `payments`.
+- `acme/payments/cards/fraud/scorer` shows in all four views.
 - `acme/payments/loans/x` and `acme/legacy-tool` show in none.
 
-### Cross-layer exclusion
+### Excludes across views
 
-Exclusion works in both directions.
+An exclude flows down the tree; an include flows up.
 
-- A child's `exclude` hides packages an ancestor includes, for that child only.
-  The ancestor and its siblings are unchanged. The build does not warn.
-- An ancestor's `exclude` hides packages a descendant includes. The build
-  warns when this leaves a descendant's own `include` admitting nothing.
+- An ancestor's `exclude` hides packages in that view and in everything below
+  it. The build warns when this leaves a descendant's own `include` admitting
+  nothing.
+- A child's `exclude` hides packages in that child and below, not in its
+  parent. A package a child excludes can still show in the parent, when the
+  parent or another view below it includes it.
 
-An empty effective `include` shows the whole index. Views below it that add
-includes do not inherit "everything"; they narrow it.
+An empty effective `include` shows the whole index. A parent with no `include`
+of its own, whose descendants have some, is a grouping view: it shows the
+union of theirs. A subtree with no `include` at all adds nothing to its
+parent, and that view itself shows the whole index. The build warns when such
+a view sits under a parent that does not.
 
 ## Icons {#icons}
 
@@ -247,6 +254,7 @@ icon key, and the key of an unknown-key warning.
 | `icon "<x-name>" is not declared in [icons]` |
 | `name must be x- followed by 1 to 30 characters of a-z, 0-9 and -` (subject `icons."<key>"`) |
 | `must be string`, `path must not hold a backslash`, `path must not hold ..`, `path must be views/icons/<file>.png or views/icons/<file>.webp`, `file does not exist`, `path holds a symbolic link`, `path resolves outside views/icons/`, `file is larger than 32 KiB`, `file content is not a png` or `webp` (subject `icons."<key>"`) |
+| `effective include has more than 80 patterns (its own and every view's below it)` |
 | `the compiled view list is <n> bytes, over the 8 MiB readers accept; shorten the lists of views with many descendants` |
 
 The last error also appears at publish time as
@@ -264,18 +272,13 @@ gate reason.
 | `view "<id>": icon "<name>" is unknown here; showing folder` |
 | `view "<id>" matches no package` |
 | `view "<id>": its own include patterns admit no package once inherited excludes apply` |
-| `view "<id>": include "<p>" covers its whole subtree, so every view below it shows all of it; use "<stem>/*" for this layer's own packages` |
-| `view "<id>" shows the whole index, but the views below it narrow it: they do not inherit "everything"` |
+| `view "<id>" has no include, nor does any view below it, so it shows the whole index, more than its parent "<parent>"` |
 
 The `its own include patterns admit no package` warning fires only when an
 inherited `exclude` erased rows the view's own `include` reaches: some package
-matches the own patterns, and none of those is in the view. A layer with no
+matches the own patterns, and none of those is in the view. A view with no
 package of its own yet draws no such warning. `matches no package` fires when
 the whole effective filter admits nothing.
-
-The subtree warning fires for a view with children whose own `include` is
-wildcard-free, ends in `/**`, or is `**`. `<stem>` is `<p>` without a trailing
-`/**`.
 
 ## The gate {#gate}
 
@@ -319,7 +322,6 @@ The list the build publishes for the example file above:
     {
       "id": "acme",
       "parent": null,
-      "depth": 1,
       "name": "Acme",
       "description": null,
       "icon": "building",
@@ -330,75 +332,7 @@ The list the build publishes for the example file above:
       "exclude": [
         "**/legacy-*"
       ],
-      "effective": {
-        "include": [
-          "acme/*"
-        ],
-        "exclude": [
-          "**/legacy-*"
-        ]
-      },
-      "count": 1
-    },
-    {
-      "id": "payments",
-      "parent": "acme",
-      "depth": 2,
-      "name": "Payments",
-      "description": null,
-      "icon": "x-acme",
-      "collapsed": false,
-      "include": [
-        "acme/payments/*"
-      ],
-      "exclude": [],
-      "effective": {
-        "include": [
-          "acme/*",
-          "acme/payments/*"
-        ],
-        "exclude": [
-          "**/legacy-*"
-        ]
-      },
-      "count": 2
-    },
-    {
-      "id": "cards",
-      "parent": "payments",
-      "depth": 3,
-      "name": "Cards",
-      "description": null,
-      "icon": null,
-      "collapsed": false,
-      "include": [
-        "acme/payments/cards/*"
-      ],
-      "exclude": [],
-      "effective": {
-        "include": [
-          "acme/*",
-          "acme/payments/*",
-          "acme/payments/cards/*"
-        ],
-        "exclude": [
-          "**/legacy-*"
-        ]
-      },
-      "count": 2
-    },
-    {
-      "id": "fraud",
-      "parent": "cards",
-      "depth": 4,
-      "name": "Fraud",
-      "description": "Fraud detection team",
-      "icon": null,
-      "collapsed": false,
-      "include": [
-        "acme/payments/cards/fraud/**"
-      ],
-      "exclude": [],
+      "depth": 1,
       "effective": {
         "include": [
           "acme/*",
@@ -411,6 +345,75 @@ The list the build publishes for the example file above:
         ]
       },
       "count": 4
+    },
+    {
+      "id": "payments",
+      "parent": "acme",
+      "name": "Payments",
+      "description": null,
+      "icon": "x-acme",
+      "collapsed": false,
+      "include": [
+        "acme/payments/*"
+      ],
+      "exclude": [],
+      "depth": 2,
+      "effective": {
+        "include": [
+          "acme/payments/*",
+          "acme/payments/cards/*",
+          "acme/payments/cards/fraud/**"
+        ],
+        "exclude": [
+          "**/legacy-*"
+        ]
+      },
+      "count": 3
+    },
+    {
+      "id": "cards",
+      "parent": "payments",
+      "name": "Cards",
+      "description": null,
+      "icon": null,
+      "collapsed": false,
+      "include": [
+        "acme/payments/cards/*"
+      ],
+      "exclude": [],
+      "depth": 3,
+      "effective": {
+        "include": [
+          "acme/payments/cards/*",
+          "acme/payments/cards/fraud/**"
+        ],
+        "exclude": [
+          "**/legacy-*"
+        ]
+      },
+      "count": 2
+    },
+    {
+      "id": "fraud",
+      "parent": "cards",
+      "name": "Fraud",
+      "description": "Fraud detection team",
+      "icon": null,
+      "collapsed": false,
+      "include": [
+        "acme/payments/cards/fraud/**"
+      ],
+      "exclude": [],
+      "depth": 4,
+      "effective": {
+        "include": [
+          "acme/payments/cards/fraud/**"
+        ],
+        "exclude": [
+          "**/legacy-*"
+        ]
+      },
+      "count": 2
     }
   ]
 }
@@ -448,8 +451,8 @@ menu lists what you can do with that view: remove the bookmark, then edit it (a
 saved view) or make a new view from it (a published one), then the same ways to
 add or share it that the editor's footer offers: the global and project
 commands, open in VS Code, a share link, and for a saved view the index entry
-and the AI prompt. To reach a view's narrower views, use the picker; a narrower
-view can be bookmarked on its own. Drag a
+and the AI prompt. To reach the views below a view, use the picker; each can be
+bookmarked on its own. Drag a
 bookmarked tab sideways (the pointer turns into a hand over it), or press Alt+Left or Alt+Right on it, to reorder the
 bookmarks, which sit after a thin separator; the order is kept in this browser, and **All**, the default
 view and the combo tab stay where they are. At the right

@@ -215,30 +215,36 @@ describe("readViewsFile: warnings", () => {
     expect(warningsOf(V(`${ok}\nicon = "rocket"`))).toEqual([]);
   });
 
-  const parentWith = (include: string) =>
-    `schema = 1\n[[views]]\nid = "a"\nname = "A"\ninclude = [${include}]\n[[views]]\nid = "b"\nparent = "a"\nname = "B"\n`;
+  const tower = (aInclude: string, bInclude: string) =>
+    `schema = 1\n[[views]]\nid = "a"\nname = "A"\n${aInclude}[[views]]\nid = "b"\nparent = "a"\nname = "B"\n${bInclude}`;
+  const mirror = 'view "b" has no include, nor does any view below it, so it shows the whole index, more than its parent "a"';
 
-  it.each([
-    ['"acme/**"', "acme"],
-    ['"acme"', "acme"],
-    ['"**"', "**"],
-  ])("recursive include %s on a view with children", (include, stem) => {
-    const p = include.slice(1, -1);
-    expect(warningsOf(parentWith(include))).toEqual([
-      `view "a": include "${p}" covers its whole subtree, so every view below it shows all of it; use "${stem}/*" for this layer's own packages`,
-    ]);
+  it("a view with no include below a parent that has one shows more than its parent", () => {
+    expect(warningsOf(tower('include = ["acme/*"]\n', ""))).toEqual([mirror]);
+    expect(warningsOf(tower("", 'include = ["acme/*"]\n'))).toEqual([]);
   });
 
-  it("a layer include with a wildcard, or on a leaf, is silent", () => {
-    expect(warningsOf(parentWith('"acme/*"'))).toEqual([]);
-    expect(warningsOf(V(`${ok}\ninclude = ["acme/**"]`))).toEqual([]);
+  it("the mirror warning is silent when a view below has an include, or the parent shows everything too", () => {
+    const toml = `${tower("", "")}[[views]]\nid = "c"\nparent = "b"\nname = "C"\ninclude = ["acme/*"]\n`;
+    expect(warningsOf(toml)).toEqual([]);
+    expect(warningsOf(tower("", ""))).toEqual([]);
+  });
+});
+
+describe("readViewsFile: the effective include cap", () => {
+  const list = (tag: string, n: number): string => `[${Array.from({ length: n }, (_, i) => `"${tag}/${i}"`).join(", ")}]`;
+  const root = (kids: number[]): string =>
+    `schema = 1\n[[views]]\nid = "root"\nname = "Root"\n${kids
+      .map((n, i) => `[[views]]\nid = "k${i}"\nparent = "root"\nname = "K${i}"\ninclude = ${list(`k${i}`, n)}\n`)
+      .join("")}`;
+
+  it("builds a root whose subtree totals exactly 80", () => {
+    expect(only(root([16, 16, 16, 16, 16]))).toEqual([]);
   });
 
-  it("empty effective include with a descendant that adds includes", () => {
-    const toml = `schema = 1\n[[views]]\nid = "a"\nname = "A"\n[[views]]\nid = "b"\nparent = "a"\nname = "B"\n[[views]]\nid = "c"\nparent = "b"\nname = "C"\ninclude = ["acme/*"]\n`;
-    expect(warningsOf(toml)).toEqual([
-      'view "a" shows the whole index, but the views below it narrow it: they do not inherit "everything"',
-      'view "b" shows the whole index, but the views below it narrow it: they do not inherit "everything"',
+  it("refuses 81, naming the view", () => {
+    expect(only(root([16, 16, 16, 16, 16, 1]))).toEqual([
+      "views.toml: view \"root\": effective include has more than 80 patterns (its own and every view's below it)",
     ]);
   });
 });

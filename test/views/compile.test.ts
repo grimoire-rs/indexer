@@ -36,8 +36,7 @@ describe("compileViews", () => {
   it("produces the golden list for the layered fixture", () => {
     const out = compileViews(layered(), json<ViewRow[]>("layered.rows.json"));
     expect(out.list).toEqual(json("layered.list.json"));
-    // `cards` admits only rows its parents' includes reach, but no exclude erased
-    // a row of its own: its folder simply holds no package yet, so no warning.
+    // `cards` admits two rows and no exclude erased one of its own, so no warning.
     expect(out.warnings).toEqual([]);
     expect(out.icons).toHaveLength(1);
     expect(out.icons[0]!.path).toBe(out.list.icons["x-acme"]!.path);
@@ -45,7 +44,7 @@ describe("compileViews", () => {
 
   it("counts rows by effective filter, deprecated rows included", () => {
     const { list } = compileViews(layered(), json<ViewRow[]>("layered.rows.json"));
-    expect(Object.fromEntries(list.views.map((v) => [v.id, v.count]))).toEqual({ acme: 1, payments: 2, cards: 2, fraud: 4 });
+    expect(Object.fromEntries(list.views.map((v) => [v.id, v.count]))).toEqual({ acme: 4, payments: 3, cards: 2, fraud: 2 });
   });
 
   it("warns for a view that matches no package", () => {
@@ -58,8 +57,10 @@ describe("compileViews", () => {
     const f = file([
       decl("acme", { include: ["acme/**"], exclude: ["**/legacy-*"] }),
       decl("legacy", { parent: "acme", include: ["acme/team/legacy-*"] }),
+      decl("inner", { parent: "legacy", include: ["acme/other"] }),
     ]);
     const out = compileViews(f, rowsOf("acme/other", "acme/team/legacy-x"));
+    expect(out.list.views[0]!.count).toBe(1);
     expect(out.list.views[1]!.count).toBe(1);
     expect(out.warnings).toEqual(['view "legacy": its own include patterns admit no package once inherited excludes apply']);
   });

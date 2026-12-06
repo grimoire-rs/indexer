@@ -23,7 +23,7 @@ export function compileViews(file: ViewsFile, rows: readonly ViewRow[]): Compile
       const own = new Set(view.include);
       const ownOnly: ViewFilter = { include: filter.include.filter((p) => own.has(p.source)), exclude: [] };
       // Only when an inherited exclude erased what the own includes reach: a
-      // layer with no packages of its own yet is not that (design § 6.1).
+      // view with no packages of its own yet is not that (design § 6.1).
       const reached = (p: { registry: string; repository: string }) => matches(ownOnly, p.registry, p.repository);
       if (parts.some(reached) && !admitted.some(reached)) {
         warnings.push(`view "${view.id}": its own include patterns admit no package once inherited excludes apply`);

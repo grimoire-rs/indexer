@@ -25,32 +25,54 @@ describe("effectiveRules", () => {
     const file = readViewsFile(dir, { registryAlias: null }).file!;
     const chains = effectiveRules(file.views);
     const legacy = ["**/legacy-*"];
-    expect(chains.get("acme")).toEqual({ depth: 1, effective: { include: ["acme/*"], exclude: legacy } });
-    expect(chains.get("payments")).toEqual({ depth: 2, effective: { include: ["acme/*", "acme/payments/*"], exclude: legacy } });
+    expect(chains.get("acme")).toEqual({
+      depth: 1,
+      effective: { include: ["acme/*", "acme/payments/*", "acme/payments/cards/*", "acme/payments/cards/fraud/**"], exclude: legacy },
+    });
+    expect(chains.get("payments")).toEqual({
+      depth: 2,
+      effective: { include: ["acme/payments/*", "acme/payments/cards/*", "acme/payments/cards/fraud/**"], exclude: legacy },
+    });
     expect(chains.get("cards")).toEqual({
       depth: 3,
-      effective: { include: ["acme/*", "acme/payments/*", "acme/payments/cards/*"], exclude: legacy },
+      effective: { include: ["acme/payments/cards/*", "acme/payments/cards/fraud/**"], exclude: legacy },
     });
     expect(chains.get("fraud")).toEqual({
       depth: 4,
-      effective: {
-        include: ["acme/*", "acme/payments/*", "acme/payments/cards/*", "acme/payments/cards/fraud/**"],
-        exclude: legacy,
-      },
+      effective: { include: ["acme/payments/cards/fraud/**"], exclude: legacy },
     });
   });
 
-  it("drops exact duplicates, keeping the first, root first", () => {
+  it("drops exact duplicates, keeping the first; excludes still run root first", () => {
     const chains = effectiveRules([
-      view("c", "b", ["x", "a", "x"], ["e"]),
-      view("a", null, ["a", "b"], ["e", "f"]),
-      view("b", "a", ["b", "x"]),
+      view("a", null, ["a", "b", "x"], ["e", "f"]),
+      view("b", "a", ["b", "x", "a"], ["e", "g"]),
+      view("c", "b", ["x", "a"], ["h"]),
     ]);
-    expect(chains.get("c")).toEqual({ depth: 3, effective: { include: ["a", "b", "x"], exclude: ["e", "f"] } });
+    expect(chains.get("a")).toEqual({ depth: 1, effective: { include: ["a", "b", "x"], exclude: ["e", "f"] } });
+    expect(chains.get("b")).toEqual({ depth: 2, effective: { include: ["b", "x", "a"], exclude: ["e", "f", "g"] } });
+    expect(chains.get("c")).toEqual({ depth: 3, effective: { include: ["x", "a"], exclude: ["e", "f", "g", "h"] } });
+  });
+
+  it("walks descendants depth first, children in file order", () => {
+    const chains = effectiveRules([
+      view("r", null, ["r"]),
+      view("a", "r", ["a"]),
+      view("b", "r", ["b"]),
+      view("a1", "a", ["a1"]),
+    ]);
+    expect(chains.get("r")?.effective.include).toEqual(["r", "a", "a1", "b"]);
   });
 
   it("gives a parent that follows its child the same answer", () => {
-    expect(effectiveRules([view("child", "root", ["c"]), view("root", null, ["r"])]).get("child")?.effective.include).toEqual(["r", "c"]);
+    const chains = effectiveRules([view("child", "root", ["c"]), view("root", null, ["r"])]);
+    expect(chains.get("root")?.effective.include).toEqual(["r", "c"]);
+    expect(chains.get("child")?.effective.include).toEqual(["c"]);
+  });
+
+  it("a parent without its own include is the union of its descendants'", () => {
+    const chains = effectiveRules([view("g", null), view("a", "g", ["a"]), view("b", "g", ["b"])]);
+    expect(chains.get("g")?.effective.include).toEqual(["a", "b"]);
   });
 
   it("depth is 1 for a root", () => {

@@ -13,6 +13,7 @@ id = "acme-current"
 parent = "acme"
 name = "Current"
 icon = "rocket"
+include = ["acme/*"]
 exclude = ["**/sunset-*", "**/changelog-only"]
 
 [[views]]

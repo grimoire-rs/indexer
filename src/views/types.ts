@@ -15,7 +15,7 @@ export type PatternRule =
   | "braces nested deeper than 4"
   | "does not compile";
 
-/** A view's own include and exclude lists, or its effective ones (root first). */
+/** A view's own include and exclude lists, or its effective ones (the exclude is root first, the include is its own and its descendants'). */
 export interface ViewRules {
   include: string[];
   exclude: string[];

@@ -7,6 +7,7 @@
 import { validateViewPattern } from "../../../views/glob.js";
 import {
   MAX_DEPTH,
+  MAX_EFFECTIVE_PATTERNS,
   MAX_NAME,
   MAX_OWN_PATTERNS,
   MAX_VIEWS,
@@ -134,7 +135,8 @@ export function indexEntry(input: {
   // An unknown base (no list, or an id the list lacks) is treated as no base.
   const base = views.find((v) => v.id === input.base) ?? null;
   const has = (own: string[], want: string[]) => want.every((p) => own.includes(p));
-  const placeable = base !== null && has(rules.include, base.effective.include) && has(rules.exclude, base.effective.exclude);
+  // A parent's include is its own plus its descendants', so only its excludes (which flow down) must be kept.
+  const placeable = base !== null && has(rules.exclude, base.effective.exclude);
 
   /** The § 6.1 rule the candidate breaks, or `null`. */
   const problem = (parent: typeof base, own: ViewRules): string | null => {
@@ -151,6 +153,14 @@ export function indexEntry(input: {
     if (parent && parent.depth + 1 > MAX_DEPTH) return `"${parent.id}" is at depth ${MAX_DEPTH}`;
     if (views.some((v) => v.parent === (parent?.id ?? null) && v.name === name)) {
       return parent ? `"${parent.id}" already has a view named "${name}"` : `a top-level view named "${name}" already exists`;
+    }
+    if (parent) {
+      // The root holds every ancestor's include set, so it is the one to count.
+      let root = parent;
+      for (let up = views.find((v) => v.id === root.parent); up; up = views.find((v) => v.id === root.parent)) root = up;
+      if (new Set([...root.effective.include, ...own.include]).size > MAX_EFFECTIVE_PATTERNS) {
+        return `"${root.id}" would hold more than ${MAX_EFFECTIVE_PATTERNS} include patterns`;
+      }
     }
     return null;
   };
@@ -171,14 +181,14 @@ export function indexEntry(input: {
   if (input.base !== null && base !== null) {
     if (placeable) {
       const own = {
-        include: rules.include.filter((p) => !base.effective.include.includes(p)),
+        include: rules.include,
         exclude: rules.exclude.filter((p) => !base.effective.exclude.includes(p)),
       };
       const bad = problem(base, own);
       if (bad === null) return { toml: render(base.id, own, null), id, reason: null };
       comment = bad;
     } else {
-      comment = "it drops a rule that view inherits";
+      comment = "it drops an exclude that view inherits";
     }
   }
   const bad = problem(null, rules);

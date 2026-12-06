@@ -16,6 +16,7 @@ import {
   INDEX_ICON,
   MAX_DEPTH,
   MAX_DESCRIPTION,
+  MAX_EFFECTIVE_PATTERNS,
   MAX_FILE_BYTES,
   MAX_ICON_BYTES,
   MAX_ICONS,
@@ -349,6 +350,12 @@ export function readViewsFile(repoRoot: string, context: ViewsContext): ViewsRea
 
   const file: ViewsFile = { schema: 1, default: typeof doc.default === "string" ? doc.default : null, icons, views };
   const chains = effectiveRules(views);
+  for (const view of views) {
+    if (chains.get(view.id)!.effective.include.length > MAX_EFFECTIVE_PATTERNS) {
+      fail(subjects.get(view)!, `effective include has more than ${MAX_EFFECTIVE_PATTERNS} patterns (its own and every view's below it)`);
+    }
+  }
+  if (errors.length > 0) return done(null);
   warnings.push(...chainWarnings(views, chains));
   const bytes = Buffer.byteLength(serializeViewList(placeholderList(file, chains)));
   if (bytes > MAX_LIST_BYTES) {
@@ -372,29 +379,13 @@ function placeholderList(file: ViewsFile, chains: Map<string, ViewChain>): Publi
   };
 }
 
-const wildcardFree = (p: string): boolean => !/[*?[\]{}]/.test(p);
-
 function chainWarnings(views: ViewDecl[], chains: Map<string, ViewChain>): string[] {
   const out: string[] = [];
-  const children = new Map<string, ViewDecl[]>();
   for (const view of views) {
-    if (view.parent !== null) children.set(view.parent, [...(children.get(view.parent) ?? []), view]);
-  }
-  const addsIncludes = (view: ViewDecl): boolean =>
-    view.include.length > 0 || (children.get(view.id) ?? []).some(addsIncludes);
-  for (const view of views) {
-    const kids = children.get(view.id) ?? [];
-    if (kids.length === 0) continue;
-    for (const p of view.include) {
-      if (wildcardFree(p) || p.endsWith("/**") || p === "**") {
-        const stem = p.endsWith("/**") ? p.slice(0, -3) : p;
-        out.push(
-          `view "${view.id}": include "${p}" covers its whole subtree, so every view below it shows all of it; use "${stem}/*" for this layer's own packages`,
-        );
-      }
-    }
-    if (chains.get(view.id)!.effective.include.length === 0 && kids.some(addsIncludes)) {
-      out.push(`view "${view.id}" shows the whole index, but the views below it narrow it: they do not inherit "everything"`);
+    if (view.parent === null) continue;
+    const parent = chains.get(view.parent);
+    if (chains.get(view.id)!.effective.include.length === 0 && parent !== undefined && parent.effective.include.length > 0) {
+      out.push(`view "${view.id}" has no include, nor does any view below it, so it shows the whole index, more than its parent "${view.parent}"`);
     }
   }
   return out;

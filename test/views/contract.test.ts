@@ -57,11 +57,12 @@ describe("index views contract fixtures", () => {
 
   it("the golden effective table is design § 5.3", () => {
     const list = JSON.parse(readFileSync(fixture("layered.list.json"), "utf8")) as PublishedViewList;
-    const fraud = list.views.find((v) => v.id === "fraud")!;
-    expect(fraud.effective).toEqual({
+    const effective = (id: string) => list.views.find((v) => v.id === id)!.effective;
+    expect(effective("acme")).toEqual({
       include: ["acme/*", "acme/payments/*", "acme/payments/cards/*", "acme/payments/cards/fraud/**"],
       exclude: ["**/legacy-*"],
     });
+    expect(effective("fraud")).toEqual({ include: ["acme/payments/cards/fraud/**"], exclude: ["**/legacy-*"] });
   });
 
   it("the layered rows are refs", () => {

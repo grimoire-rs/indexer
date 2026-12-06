@@ -985,7 +985,7 @@ describe("the stats join", () => {
 // the design (§ 8) is recorded, not gated: CI noise must not fail a build, a stall must.
 describe("a view switch at 20,000 rows", () => {
   const ROWS_20K = 20_000;
-  // Generous on purpose. The fraud switch is bounded at 5 s (0.4 s measured on a host at load average 70, 2.7 s on its worst run). The near-miss pattern is the
+  // Generous on purpose. The acme switch is bounded at 5 s (0.4 s measured on a host at load average 70, 2.7 s on its worst run). The near-miss pattern is the
   // matcher's worst case (12 stars over 150 characters, no backtracking): bounded at 15 s
   // here, which still fails any exponential blow-up by orders of magnitude, but the
   // 100 ms target is a recorded number (see the log line), not a gate.
@@ -997,12 +997,12 @@ describe("a view switch at 20,000 rows", () => {
     JSON.stringify({ ...JSON.parse(readFileSync(resolve("test/views/fixtures/layered.list.json"), "utf8")), default: null }),
   );
   const listDigest = createHash("sha256").update(golden).digest("hex");
-  const FRAUD_TAB = JSON.stringify(["p:fraud"]);
+  const ACME_TAB = JSON.stringify(["p:acme"]);
 
   const synthetic = (ref: (i: number) => string): SearchRow[] =>
     Array.from({ length: ROWS_20K }, (_, i) => ({ ref: ref(i), kind: "skill", name: `pkg-${i}`, namespace: "acme", keywords: [] }));
 
-  /** Mounts over `rows` with the view list served, the search file loaded and the `fraud` tab bookmarked. */
+  /** Mounts over `rows` with the view list served, the search file loaded and the `acme` tab bookmarked. */
   async function mountLoaded(rows: SearchRow[]): Promise<HTMLElement> {
     vi.stubGlobal("Blob", NodeBlob);
     vi.stubGlobal(
@@ -1012,7 +1012,7 @@ describe("a view switch at 20,000 rows", () => {
       ),
     );
     vi.mocked(loadDigest).mockResolvedValue(rows);
-    localStorage.setItem("grim.views.v1:/:tabs", FRAUD_TAB);
+    localStorage.setItem("grim.views.v1:/:tabs", ACME_TAB);
     const el = document.createElement("div");
     el.id = "grim-digests";
     el.dataset.grimViews = listDigest;
@@ -1021,7 +1021,7 @@ describe("a view switch at 20,000 rows", () => {
     // `?kind=skill` asks the window for more than it holds, so the rows load at mount.
     const host = mount("/?kind=skill");
     await vi.waitFor(() => expect(count(host)).toBe(`${ROWS_20K} packages`), { timeout: 20_000 });
-    await vi.waitFor(() => expect([...host.querySelectorAll('.vt-tab')].some((t) => t.textContent?.includes("Fraud"))), { timeout: 5_000 });
+    await vi.waitFor(() => expect([...host.querySelectorAll('.vt-tab')].some((t) => t.textContent?.includes("Acme"))), { timeout: 5_000 });
     return host;
   }
 
@@ -1040,15 +1040,15 @@ describe("a view switch at 20,000 rows", () => {
   const refs = (i: number) =>
     i % 4 === 0 ? `ghcr.io/acme/payments/cards/fraud/pkg-${i}` : i % 4 === 1 ? `ghcr.io/acme/payments/ledger-${i}` : `ghcr.io/acme/other/pkg-${i}`;
 
-  it("to the fraud view compiles once and stays under the bound", async () => {
+  it("to the acme view compiles once and stays under the bound", async () => {
     const host = await mountLoaded(synthetic(refs));
     // Found before the clock starts: a loaded host can still re-render the strip once.
-    const fraud = await vi.waitFor(() => {
-      const tab = [...host.querySelectorAll<HTMLElement>('.vt-tab')].find((t) => t.textContent?.includes("Fraud"));
-      if (!tab?.isConnected) throw new Error("no Fraud tab yet");
+    const acme = await vi.waitFor(() => {
+      const tab = [...host.querySelectorAll<HTMLElement>('.vt-tab')].find((t) => t.textContent?.includes("Acme"));
+      if (!tab?.isConnected) throw new Error("no Acme tab yet");
       return tab;
     });
-    const ms = await timed(host, "fraud", () => fraud.click());
+    const ms = await timed(host, "acme", () => acme.click());
     expect(ms).toBeLessThan(BOUND_MS);
     expect(compileFilter).toHaveBeenCalledTimes(1);
     // Half the rows sit under `acme/payments`: the count reads the view's share of the whole index.

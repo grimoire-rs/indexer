@@ -4,12 +4,29 @@ What an operator sees when a release changes how the site is built, newest first
 
 ## Index views {#index-views}
 
-Unreleased. An index that adds no `views.toml` sees one change: `c/root.json`
+An index that adds no `views.toml` sees one change: `c/root.json`
 gains `"views": null`. Packages, pages and every frozen path are unchanged.
 
 Adding a [`views.toml`](../reference/views.md) makes the build write the view
 list under `c/v/` and the site show view tabs. Every change to `views.toml` or
 `views/icons/` then needs maintainer review in `grim-indexer validate`.
+
+### Breaking: include inheritance flips {#views-include-flip}
+
+Include inheritance now runs upward. A parent view's effective `include` is its
+own patterns plus every descendant's own; a child keeps only its own `include`
+and no longer inherits its ancestors'. Excludes are unchanged: an ancestor's
+`exclude` still applies below it, and a child's does not reach its parent.
+
+- A parent now shows its descendants' packages, and a child shows fewer than
+  before. In the `views.toml` of an index that ran 0.8.1, a view with no
+  `include` of its own under a parent that has one now shows the whole index;
+  the build warns, and the fix is to give it an `include`.
+- A view whose effective `include` would pass 80 patterns (its own and every
+  view's below it) now fails the build.
+- `?view=<id>` links show the new set.
+- Index entries copied earlier keep their old lists, and views saved in a
+  browser keep theirs: neither is rewritten.
 
 ## SVG logos {#svg-logos}
 

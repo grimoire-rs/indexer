@@ -11,7 +11,6 @@
     {
       "id": "acme",
       "parent": null,
-      "depth": 1,
       "name": "Acme",
       "description": null,
       "icon": "building",
@@ -22,75 +21,7 @@
       "exclude": [
         "**/legacy-*"
       ],
-      "effective": {
-        "include": [
-          "acme/*"
-        ],
-        "exclude": [
-          "**/legacy-*"
-        ]
-      },
-      "count": 1
-    },
-    {
-      "id": "payments",
-      "parent": "acme",
-      "depth": 2,
-      "name": "Payments",
-      "description": null,
-      "icon": "x-acme",
-      "collapsed": false,
-      "include": [
-        "acme/payments/*"
-      ],
-      "exclude": [],
-      "effective": {
-        "include": [
-          "acme/*",
-          "acme/payments/*"
-        ],
-        "exclude": [
-          "**/legacy-*"
-        ]
-      },
-      "count": 2
-    },
-    {
-      "id": "cards",
-      "parent": "payments",
-      "depth": 3,
-      "name": "Cards",
-      "description": null,
-      "icon": null,
-      "collapsed": false,
-      "include": [
-        "acme/payments/cards/*"
-      ],
-      "exclude": [],
-      "effective": {
-        "include": [
-          "acme/*",
-          "acme/payments/*",
-          "acme/payments/cards/*"
-        ],
-        "exclude": [
-          "**/legacy-*"
-        ]
-      },
-      "count": 2
-    },
-    {
-      "id": "fraud",
-      "parent": "cards",
-      "depth": 4,
-      "name": "Fraud",
-      "description": "Fraud detection team",
-      "icon": null,
-      "collapsed": false,
-      "include": [
-        "acme/payments/cards/fraud/**"
-      ],
-      "exclude": [],
+      "depth": 1,
       "effective": {
         "include": [
           "acme/*",
@@ -103,6 +34,75 @@
         ]
       },
       "count": 4
+    },
+    {
+      "id": "payments",
+      "parent": "acme",
+      "name": "Payments",
+      "description": null,
+      "icon": "x-acme",
+      "collapsed": false,
+      "include": [
+        "acme/payments/*"
+      ],
+      "exclude": [],
+      "depth": 2,
+      "effective": {
+        "include": [
+          "acme/payments/*",
+          "acme/payments/cards/*",
+          "acme/payments/cards/fraud/**"
+        ],
+        "exclude": [
+          "**/legacy-*"
+        ]
+      },
+      "count": 3
+    },
+    {
+      "id": "cards",
+      "parent": "payments",
+      "name": "Cards",
+      "description": null,
+      "icon": null,
+      "collapsed": false,
+      "include": [
+        "acme/payments/cards/*"
+      ],
+      "exclude": [],
+      "depth": 3,
+      "effective": {
+        "include": [
+          "acme/payments/cards/*",
+          "acme/payments/cards/fraud/**"
+        ],
+        "exclude": [
+          "**/legacy-*"
+        ]
+      },
+      "count": 2
+    },
+    {
+      "id": "fraud",
+      "parent": "cards",
+      "name": "Fraud",
+      "description": "Fraud detection team",
+      "icon": null,
+      "collapsed": false,
+      "include": [
+        "acme/payments/cards/fraud/**"
+      ],
+      "exclude": [],
+      "depth": 4,
+      "effective": {
+        "include": [
+          "acme/payments/cards/fraud/**"
+        ],
+        "exclude": [
+          "**/legacy-*"
+        ]
+      },
+      "count": 2
     }
   ]
 }

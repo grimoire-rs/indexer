@@ -95,14 +95,14 @@ describe("a view's project command run by a real grim (C-116)", () => {
   });
 
   // Spawns grim twice; a loaded runner or an ocx shim needs more than the 5 s default.
-  it("lists exactly the rows the site matcher admits for `fraud`", { timeout: 60_000 }, async () => {
+  it("lists exactly the rows the site matcher admits for `acme`", { timeout: 60_000 }, async () => {
     expect(grim, "no grim binary: set GRIM_BIN or put grim on PATH").not.toBeNull();
     const { bin, version } = grim!;
     expect(tooOld(version), `${version} is older than grim 0.13.0`).toBe(false);
 
     const rows = JSON.parse(fs.readFileSync(path.join(FIXTURES, "layered.rows.json"), "utf8")) as ViewRow[];
     const { file } = loadViews(path.join(FIXTURES, "layered"), { registryAlias: null });
-    const rules = publishSiteViews(path.join(tmp, "scratch"), file!, rows).list.views.find((v) => v.id === "fraud")!.effective;
+    const rules = publishSiteViews(path.join(tmp, "scratch"), file!, rows).list.views.find((v) => v.id === "acme")!.effective;
     const filter = compileFilter(rules.include, rules.exclude);
     const expected = rows
       .map((r) => splitRef(r.ref)!)
@@ -113,7 +113,7 @@ describe("a view's project command run by a real grim (C-116)", () => {
 
     const { port } = server.address() as AddressInfo;
     const index = `http://127.0.0.1:${port}`;
-    const { command } = registryCommand({ alias: "fraud", index, rules, scope: "project" });
+    const { command } = registryCommand({ alias: "acme", index, rules, scope: "project" });
 
     const project = path.join(tmp, "project");
     const home = path.join(tmp, "home");

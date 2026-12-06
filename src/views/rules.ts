@@ -11,7 +11,7 @@ export const MAX_VIEWS = 1024;
 export const MAX_DEPTH = 5;
 /** Patterns per own list. */
 export const MAX_OWN_PATTERNS = 16;
-/** Patterns per effective list, URL list and saved list: 5 layers of 16. */
+/** Patterns per effective include, URL list and saved list; the build refuses a view over it. */
 export const MAX_EFFECTIVE_PATTERNS = 80;
 /** Code points in a name. */
 export const MAX_NAME = 64;

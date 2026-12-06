@@ -144,9 +144,16 @@ describe("indexEntry", () => {
       '[[views]]\nid = "fraud-team"\nname = "Fraud team"\nicon = "shield"\ninclude = ["a/x/**"]\nexclude = ["**/old"]',
     );
   });
-  it("places under the base with own lists minus inherited", () => {
-    const r = entry({ base: "cards", list: listOf([cards]), rules: { include: ["a/*", "a/f/**"], exclude: [] } });
-    expect(r.toml).toBe('[[views]]\nid = "fraud-team"\nparent = "cards"\nname = "Fraud team"\ninclude = ["a/f/**"]');
+  it("places under the base keeping the whole include and the exclude difference", () => {
+    const base = view("cards", null, 1, ["a/*"], ["**/old"]);
+    const r = entry({ base: "cards", list: listOf([base]), rules: { include: ["a/*", "a/f/**"], exclude: ["**/old", "**/x"] } });
+    expect(r.toml).toBe(
+      '[[views]]\nid = "fraud-team"\nparent = "cards"\nname = "Fraud team"\ninclude = ["a/*", "a/f/**"]\nexclude = ["**/x"]',
+    );
+  });
+  it("places under the base whatever its include, a child never inherits one", () => {
+    const r = entry({ base: "cards", list: listOf([cards]), rules: { include: ["b/*"], exclude: [] } });
+    expect(r.toml).toBe('[[views]]\nid = "fraud-team"\nparent = "cards"\nname = "Fraud team"\ninclude = ["b/*"]');
   });
   it("bumps the id past published ids, all and the alias", () => {
     expect(entry({ name: "Cards", list: listOf([cards]) }).id).toBe("cards-2");
@@ -154,10 +161,11 @@ describe("indexEntry", () => {
     expect(entry({ name: "Acme" }).id).toBe("acme-2");
     expect(entry({ name: "Cards", list: listOf([cards, view("cards-2", null, 1, [])]) }).id).toBe("cards-3");
   });
-  it("flattens when the view drops an inherited rule", () => {
-    const r = entry({ base: "cards", list: listOf([cards]), rules: { include: ["b/*"], exclude: [] } });
+  it("flattens when the view drops an exclude the base applies", () => {
+    const base = view("cards", null, 1, ["a/*"], ["**/old"]);
+    const r = entry({ base: "cards", list: listOf([base]), rules: { include: ["b/*"], exclude: [] } });
     expect(r.toml).toBe(
-      '# not placed under "cards": it drops a rule that view inherits\n[[views]]\nid = "fraud-team"\nname = "Fraud team"\ninclude = ["b/*"]',
+      '# not placed under "cards": it drops an exclude that view inherits\n[[views]]\nid = "fraud-team"\nname = "Fraud team"\ninclude = ["b/*"]',
     );
   });
   it("flattens at depth 5", () => {
@@ -189,9 +197,19 @@ describe("indexEntry", () => {
   it("keeps 80 patterns per list when flattened is not needed to cut", () => {
     const eighty = Array.from({ length: 80 }, (_, i) => `a/${i}/*`);
     const base = view("b", null, 1, eighty.slice(0, 16));
-    const r = entry({ base: "b", list: listOf([base]), rules: { include: eighty.slice(0, 32), exclude: [] } });
-    expect(r.toml).toContain(`"a/31/*"`);
+    const r = entry({ base: "b", list: listOf([base]), rules: { include: eighty.slice(0, 16), exclude: [] } });
+    expect(r.toml).toContain(`"a/15/*"`);
     expect(entry({ rules: { include: eighty, exclude: [] } }).reason).toMatch(/at most 16/);
+  });
+  it("flattens when the root would hold more than 80 include patterns", () => {
+    const n = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `a/${from + i}/*`);
+    const root = view("r", null, 1, n(0, 72));
+    const mid = view("m", "r", 2, n(0, 8));
+    const fits = entry({ base: "m", list: listOf([root, mid]), rules: { include: [...n(72, 80), "a/0/*"], exclude: [] } });
+    expect(fits.toml!.split("\n")[0]).toBe("[[views]]");
+    const over = entry({ base: "m", list: listOf([root, mid]), rules: { include: n(72, 81), exclude: [] } });
+    expect(over.toml!.split("\n")[0]).toBe('# not placed under "m": "r" would hold more than 80 include patterns');
+    expect(over.toml).not.toContain("parent");
   });
 });
 
