@@ -19,6 +19,7 @@ const VIEW_KEYS = [
   "name",
   "description",
   "icon",
+  "collapsed",
   "include",
   "exclude",
   "effective",

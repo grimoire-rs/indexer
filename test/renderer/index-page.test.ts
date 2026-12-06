@@ -238,7 +238,7 @@ describe("the home page's size", () => {
 });
 
 const decl = (id: string, over: Partial<ViewDecl> = {}): ViewDecl => ({
-  id, parent: null, name: id, description: null, icon: null, include: [], exclude: [], ...over,
+  id, parent: null, name: id, description: null, icon: null, collapsed: false, include: [], exclude: [], ...over,
 });
 
 describe("a site with index views", () => {

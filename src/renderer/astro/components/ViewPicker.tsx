@@ -274,8 +274,8 @@ export default function ViewPicker(props: ViewPickerProps) {
     const needle = query.trim().toLowerCase();
     const hit = (name: string) => needle === "" || name.toLowerCase().includes(needle);
     const subtree = (v: PublishedView): boolean => hit(v.name) || (kids.get(v.id) ?? []).some(subtree);
-    // Branches start open, so a narrower view shows under its parent at once; a search opens every branch.
-    const isOpen = (id: string) => needle !== "" || (branches[id] ?? true);
+    // A branch starts open unless its view says `collapsed`; a search opens every branch.
+    const isOpen = (v: PublishedView) => needle !== "" || (branches[v.id] ?? !v.collapsed);
     const published: Row[] = [];
     if (hit("All")) {
       published.push({ key: ALL_KEY, name: "All", icon: "layers", description: null, depth: 0, note: "", saved: false, editId: null, bookmarkable: false, branch: null });
@@ -283,7 +283,7 @@ export default function ViewPicker(props: ViewPickerProps) {
     const walk = (v: PublishedView, depth: number) => {
       if (!subtree(v)) return;
       const children = kids.get(v.id) ?? [];
-      const open = isOpen(v.id);
+      const open = isOpen(v);
       const branch = children.length > 0 ? { open, flip: () => setBranches({ ...branches, [v.id]: !open }) } : null;
       published.push(publishedRow(v, depth, v.id === list?.default, branch));
       if (open) for (const c of children) walk(c, depth + 1);

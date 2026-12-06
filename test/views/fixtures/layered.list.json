@@ -15,6 +15,7 @@
       "name": "Acme",
       "description": null,
       "icon": "building",
+      "collapsed": false,
       "include": [
         "acme/*"
       ],
@@ -38,6 +39,7 @@
       "name": "Payments",
       "description": null,
       "icon": "x-acme",
+      "collapsed": false,
       "include": [
         "acme/payments/*"
       ],
@@ -60,6 +62,7 @@
       "name": "Cards",
       "description": null,
       "icon": null,
+      "collapsed": false,
       "include": [
         "acme/payments/cards/*"
       ],
@@ -83,6 +86,7 @@
       "name": "Fraud",
       "description": "Fraud detection team",
       "icon": null,
+      "collapsed": false,
       "include": [
         "acme/payments/cards/fraud/**"
       ],

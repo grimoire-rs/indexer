@@ -181,6 +181,14 @@ describe("decodeViewList", () => {
     expect(decodeViewList(raw)?.views.map((v) => v.id)).toEqual(["acme", "payments", "cards"]);
   });
 
+  it("reads collapsed as false unless it is true, so a list without the key opens every branch", () => {
+    const raw = clone(golden);
+    delete viewAt(raw, 0).collapsed;
+    viewAt(raw, 1).collapsed = true;
+    viewAt(raw, 2).collapsed = "yes";
+    expect(decodeViewList(raw)?.views.map((v) => v.collapsed)).toEqual([false, true, false, false]);
+  });
+
   it("drops a cycle and a view under an unknown parent", () => {
     const raw = clone(golden);
     viewAt(raw, 0).parent = "cards";

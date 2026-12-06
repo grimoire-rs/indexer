@@ -14,6 +14,7 @@ const view = (id: string, parent: string | null, include: string[] = [], exclude
   name: id,
   description: null,
   icon: null,
+  collapsed: false,
   include,
   exclude,
 });

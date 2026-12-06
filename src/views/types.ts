@@ -28,6 +28,8 @@ export interface ViewDecl extends ViewRules {
   name: string;
   description: string | null;
   icon: string | null;
+  /** Whether the picker starts this view's branch closed; `false` when unset. */
+  collapsed: boolean;
 }
 
 /** One `[icons]` entry of `views.toml`, read and checked (name, path, size, magic bytes). */

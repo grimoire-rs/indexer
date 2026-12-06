@@ -70,7 +70,8 @@ function decodeView(raw: unknown): PublishedView | null {
   const own = rulesOf(raw);
   const effective = rulesOf(raw.effective);
   if (!own || !effective) return null;
-  return { id, parent, depth, name, description, icon, ...own, effective, count };
+  // Absent in a list an older indexer published: open, as before.
+  return { id, parent, depth, name, description, icon, collapsed: raw.collapsed === true, ...own, effective, count };
 }
 
 function decodeIcons(raw: unknown): Record<string, PublishedIcon> {

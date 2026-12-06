@@ -46,7 +46,7 @@ export interface ViewsContext {
 }
 
 const TOP_KEYS = new Set(["schema", "default", "icons", "views"]);
-const VIEW_KEYS = new Set(["id", "parent", "name", "description", "icon", "include", "exclude"]);
+const VIEW_KEYS = new Set(["id", "parent", "name", "description", "icon", "collapsed", "include", "exclude"]);
 const ICON_LOGOS: readonly LogoType[] = ["png", "webp"];
 const BUILTIN = new Set<string>(BUILTIN_ICONS);
 
@@ -91,6 +91,7 @@ export function serializeViewList(list: PublishedViewList): string {
       name: v.name,
       description: v.description,
       icon: v.icon,
+      collapsed: v.collapsed,
       include: v.include,
       exclude: v.exclude,
       effective: { include: v.effective.include, exclude: v.effective.exclude },
@@ -277,12 +278,15 @@ export function readViewsFile(repoRoot: string, context: ViewsContext): ViewsRea
       }
     }
 
+    if (row.collapsed !== undefined && typeof row.collapsed !== "boolean") fail(subject, "collapsed must be boolean");
+
     const decl: ViewDecl = {
       id: typeof id === "string" ? id : "",
       parent,
       name: name ?? "",
       description,
       icon,
+      collapsed: row.collapsed === true,
       include: lists[0]!,
       exclude: lists[1]!,
     };

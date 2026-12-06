@@ -128,7 +128,7 @@ describe("shareLink", () => {
 });
 
 const view = (id: string, parent: string | null, depth: number, inc: string[], exc: string[] = [], name = id): PublishedView => ({
-  id, parent, name, description: null, icon: null, depth,
+  id, parent, name, description: null, icon: null, collapsed: false, depth,
   include: inc, exclude: exc, effective: { include: inc, exclude: exc }, count: null,
 });
 const listOf = (views: PublishedView[]): PublishedViewList => ({ schema: 1, default: null, icons: {}, views });

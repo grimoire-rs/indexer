@@ -76,6 +76,7 @@ A key not listed here, at the top level or in a view, is a
 | `name` | string | none, required | 1 to 64 code points. Unique among views with the same parent, exact match |
 | `description` | string | none | At most 280 code points. An empty string is allowed and shows nothing |
 | `icon` | string | none, the site shows `folder` | `^[a-z0-9-]{1,32}$`. A [built-in name](#icons) or a key of `[icons]` |
+| `collapsed` | boolean | `false` | `true` starts this view's branch closed in the view picker. A search opens it. No effect on a view without children |
 | `include` | array of string | `[]` | At most 16 [patterns](#patterns) |
 | `exclude` | array of string | `[]` | At most 16 [patterns](#patterns) |
 
@@ -240,6 +241,7 @@ icon key, and the key of an unknown-key warning.
 | `include must be array of strings`, `exclude must be array of strings` |
 | `include has more than 16 patterns`, `exclude has more than 16 patterns` |
 | `include pattern "<p>": <cause>`, and the same for `exclude`. The cause is one of `empty pattern`, `longer than 200 characters`, `character not allowed`, `starts with -`, `braces nested deeper than 4`, `does not compile` |
+| `collapsed must be boolean` |
 | `icon must be string` |
 | `icon must be 1 to 32 characters of a-z, 0-9 and -` |
 | `icon "<x-name>" is not declared in [icons]` |
@@ -321,6 +323,7 @@ The list the build publishes for the example file above:
       "name": "Acme",
       "description": null,
       "icon": "building",
+      "collapsed": false,
       "include": [
         "acme/*"
       ],
@@ -344,6 +347,7 @@ The list the build publishes for the example file above:
       "name": "Payments",
       "description": null,
       "icon": "x-acme",
+      "collapsed": false,
       "include": [
         "acme/payments/*"
       ],
@@ -366,6 +370,7 @@ The list the build publishes for the example file above:
       "name": "Cards",
       "description": null,
       "icon": null,
+      "collapsed": false,
       "include": [
         "acme/payments/cards/*"
       ],
@@ -389,6 +394,7 @@ The list the build publishes for the example file above:
       "name": "Fraud",
       "description": "Fraud detection team",
       "icon": null,
+      "collapsed": false,
       "include": [
         "acme/payments/cards/fraud/**"
       ],
@@ -454,7 +460,7 @@ edited (`editing <name>`) or a view from a shared link; with none it reads
 view is the selected one.
 
 The picker is always there, also when the index publishes no view. It holds a
-name search, the published views as an open tree (**All** first, the
+name search, the published views as a tree, open except under a view with `collapsed = true` (**All** first, the
 default view marked), the reader's saved views, a view from a shared link when one is
 open, and **New view**. Each row shows a bookmark star, edit (saved views
 only), **New view from this one**, a link to copy, and how many packages the

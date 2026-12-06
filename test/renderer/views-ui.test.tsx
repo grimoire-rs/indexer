@@ -496,6 +496,17 @@ describe("picker, bookmarks and storage", () => {
     expect(host.querySelector(".view-picker")!.textContent).toContain("None yet.");
   });
 
+  it("a view the index marks collapsed starts closed; its control and a search open it", async () => {
+    const views = (golden.views as { id: string }[]).map((v) => (v.id === "payments" ? { ...v, collapsed: true } : v));
+    const host = mount("/", { list: blob({ ...golden, default: null, views }) });
+    await opened(host);
+    const names = () => [...host.querySelectorAll(".vp-name")].map((n) => n.textContent);
+    expect(names()).toEqual(["All", "Acme", "Payments"]);
+    click(host.querySelector('.view-picker button[aria-label="Expand or collapse Payments"]'));
+    await settle();
+    expect(names()).toEqual(["All", "Acme", "Payments", "Cards", "Fraud"]);
+  });
+
   it("a storage event refreshes the picker", async () => {
     const host = mount("/");
     await opened(host);

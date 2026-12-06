@@ -25,6 +25,7 @@ const decl = (id: string, over: Partial<ViewDecl> = {}): ViewDecl => ({
   name: id,
   description: null,
   icon: null,
+  collapsed: false,
   include: [],
   exclude: [],
   ...over,

@@ -120,9 +120,16 @@ describe("readViewsFile: per view", () => {
     [`id = "a"\nname = "A"\nexclude = [${Array.from({ length: 17 }, (_, i) => `"p${i}"`)}]`, 'view "a": exclude has more than 16 patterns'],
     [`id = "a"\nname = "A"\nicon = "x-gone"`, 'view "a": icon "x-gone" is not declared in [icons]'],
     [`id = "a"\nname = "A"\nicon = 4`, 'view "a": icon must be string'],
+    [`id = "a"\nname = "A"\ncollapsed = "yes"`, 'view "a": collapsed must be boolean'],
     [`id = "a"\nname = "A"\nicon = "Not Ok"`, 'view "a": icon must be 1 to 32 characters of a-z, 0-9 and -'],
   ])("%#", (body, message) => {
     expect(only(V(body))).toEqual([`views.toml: ${message}`]);
+  });
+
+  it("reads collapsed, false when unset", () => {
+    const read = readViewsFile(tree({ "views.toml": `${V(`${ok}\ncollapsed = true`)}[[views]]\nid = "b"\nname = "B"\n` }), { registryAlias: null });
+    expect(read.warnings).toEqual([]);
+    expect(read.file?.views.map((v) => v.collapsed)).toEqual([true, false]);
   });
 
   it("refuses an id equal to the registry alias", () => {
@@ -366,6 +373,7 @@ describe("serializeViewList", () => {
           exclude: [],
           include: ["a"],
           icon: null,
+          collapsed: true,
           description: null,
           name: "A",
           depth: 1,
@@ -375,7 +383,7 @@ describe("serializeViewList", () => {
       ],
     };
     expect(serializeViewList(list)).toBe(
-      '{"schema":1,"default":null,"icons":{"x-a":{"path":"c/v/sha256/a.png","type":"image/png"}},"views":[{"id":"a","parent":null,"depth":1,"name":"A","description":null,"icon":null,"include":["a"],"exclude":[],"effective":{"include":["a"],"exclude":[]},"count":null}]}',
+      '{"schema":1,"default":null,"icons":{"x-a":{"path":"c/v/sha256/a.png","type":"image/png"}},"views":[{"id":"a","parent":null,"depth":1,"name":"A","description":null,"icon":null,"collapsed":true,"include":["a"],"exclude":[],"effective":{"include":["a"],"exclude":[]},"count":null}]}',
     );
   });
 });
@@ -421,10 +429,10 @@ describe("the layered fixture", () => {
         },
       },
       views: [
-        { id: "acme", parent: null, name: "Acme", description: null, icon: "building", include: ["acme/*"], exclude: ["**/legacy-*"] },
-        { id: "payments", parent: "acme", name: "Payments", description: null, icon: "x-acme", include: ["acme/payments/*"], exclude: [] },
-        { id: "cards", parent: "payments", name: "Cards", description: null, icon: null, include: ["acme/payments/cards/*"], exclude: [] },
-        { id: "fraud", parent: "cards", name: "Fraud", description: "Fraud detection team", icon: null, include: ["acme/payments/cards/fraud/**"], exclude: [] },
+        { id: "acme", parent: null, name: "Acme", description: null, icon: "building", collapsed: false, include: ["acme/*"], exclude: ["**/legacy-*"] },
+        { id: "payments", parent: "acme", name: "Payments", description: null, icon: "x-acme", collapsed: false, include: ["acme/payments/*"], exclude: [] },
+        { id: "cards", parent: "payments", name: "Cards", description: null, icon: null, collapsed: false, include: ["acme/payments/cards/*"], exclude: [] },
+        { id: "fraud", parent: "cards", name: "Fraud", description: "Fraud detection team", icon: null, collapsed: false, include: ["acme/payments/cards/fraud/**"], exclude: [] },
       ],
     });
   });
