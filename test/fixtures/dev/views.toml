@@ -23,8 +23,23 @@ name = "With partners"
 icon = "users"
 include = ["team/*"]
 
+# A parent that is not the default, so it can be bookmarked, and that starts closed in the picker.
+[[views]]
+id = "outside"
+name = "Outside Acme"
+icon = "folder"
+collapsed = true
+
 [[views]]
 id = "guild"
+parent = "outside"
 name = "Platform guild"
 icon = "layers"
 include = ["developer-experience-guild/**"]
+
+[[views]]
+id = "team"
+parent = "outside"
+name = "Team mirror"
+icon = "users"
+include = ["team/*"]

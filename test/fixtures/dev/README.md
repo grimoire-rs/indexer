@@ -96,7 +96,10 @@ the banner has a reason to show.
 `views.toml` gives the dev site its view strip: `acme` (every `acme/*` but
 `old-helper`, plus `team/*` from its child), two children of it
 (`acme-current` is `acme/*` minus the sunset and changelog-only packages,
-`acme-partners` is only `team/*`) and `guild` (only `long-address`). It sets
+`acme-partners` is only `team/*`) and `outside`, a parent with no include of
+its own that shows what its children `guild` (only `long-address`) and `team`
+(only `team/*`) show. `outside` is not the default, so it can be bookmarked, and
+it sets `collapsed = true`, so the picker starts its branch closed. The file sets
 `default = "acme"`, so the landing page opens on the Acme view: its tab is
 selected, the address bar reads `?view=acme`, and the cards are the Acme ones.
 The package states outside the Acme view (`long-address`, the deprecated
