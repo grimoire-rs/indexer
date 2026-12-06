@@ -686,6 +686,8 @@
     text-transform: uppercase;
   }
   .vp-cap[data-rule] {
+    /* The gap .vp-foot leaves too, so a selected last row's fill stops short of the rule. */
+    margin-top: var(--grim-space-2);
     border-top: var(--grim-border-width) solid var(--grim-color-border);
   }
   .vp-list {
